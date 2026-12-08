@@ -36,13 +36,17 @@ touching the project. See README.md for user-facing setup.
 
 ## Environment quirks (all observed, not hypothetical)
 
-- **`dotnet` PATH setup:** the SDK is installed at the default macOS location
-  (`/usr/local/share/dotnet`) but has no `/usr/local/bin` symlink (installed via
-  script, not the official `.pkg`). `~/.zprofile` exports `DOTNET_ROOT` and adds
-  the SDK dir to `PATH` (same pattern Docker Desktop used for its CLI). This
-  applies to **login shells** (Terminal windows); non-login/automation shells
-  won't source `~/.zprofile` — fall back to `/usr/local/share/dotnet/dotnet` or
-  run via `zsh -lic '...'`. Docker CLI lives at `~/.docker/bin` the same way.
+- **`dotnet` PATH setup:** the official `.pkg` (dotnet-sdk-10.0.404-osx-arm64)
+  installs to `/usr/local/share/dotnet` and makes it discoverable via
+  `/etc/paths.d/dotnet` — macOS runs `path_helper` from `/etc/zprofile`, which
+  applies **only to new login shells**. Already-open terminals and
+  non-login shells (VS Code integrated terminal, scripts, this agent harness)
+  never pick it up, and the pkg deliberately creates no `/usr/local/bin/dotnet`
+  symlink (see dotnet/sdk#50990 — Microsoft discusses it, hasn't shipped it).
+  Consequence: automation shells need `/usr/local/share/dotnet/dotnet` by full
+  path, `zsh -lic '...'`, or a user-created `/usr/local/bin/dotnet` symlink.
+  Quirk: `/etc/paths.d/dotnet-cli-tools` contains a literal `~/.dotnet/tools`
+  that `path_helper` can't expand, so `dotnet tool` installs aren't on PATH.
 - **Docker Desktop** is installed (CLI at `~/.docker/bin`, on login-shell PATH;
   daemon verified running). Automation shells may need the full
   `~/.docker/bin/docker` path.
