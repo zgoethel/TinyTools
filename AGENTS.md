@@ -26,8 +26,11 @@ touching the project. See README.md for user-facing setup.
   doc/docx/odt/rtf/txt pair plus →PDF via `LibreOfficeRunner` (headless
   `soffice`; one extension-generic run, TXT output pins the
   `txt:Text (encoded):UTF8` filter), `PdfTextExtractor` is the shared PdfPig
-  paragraph reconstruction behind PDF→DOCX and PDF→TXT, and
-  `PotraceRunner` shells out to `potrace` for raster→SVG;
+  paragraph reconstruction behind PDF→DOCX and PDF→TXT,
+  `RasterColorLayers` reduces raster uploads to ≤12 flat-color PBM masks
+  for the color raster→SVG path (null = classic monochrome pass), and
+  `PotraceRunner` (in `Tools/`, not `Tools/Converters/`) shells out to
+  `potrace` for raster→SVG;
   `ConverterSettings` binds the `Converter` section of appsettings.
 - `TinyTools.Web/Pages/Converter/` — one dynamic page, route
   `{from?}/{to?}`; its shared header (two dropdowns + swap button) is
@@ -175,8 +178,13 @@ touching the project. See README.md for user-facing setup.
   two-column layout or OCR; scanned PDFs are rejected with a clear error.
   Paragraphs are reconstructed heuristically (blank vertical gaps > 1.8× the
   median glyph height split paragraphs; consecutive lines are joined).
-- raster→SVG is monochrome vectorization (potrace): color, gradients and
-  photo detail are lost; black-on-white artwork gives the best traces.
+- raster→SVG (potrace) is color layering, not true tracing: uploads are
+  quantized to ≤12 flat colors (`RasterColorLayers.MaxColors`), one potrace
+  run per color mask (serialized, with an overall budget = 3×
+  `PotraceTimeoutSeconds`), stacked as filled paths; near-white colors are
+  background (transparent in the SVG). Fully achromatic images (grays
+  included) keep the single monochrome trace. Photos become posterized blobs;
+  gradients and photo detail are still lost.
 - SVG→raster renders `<text>` only for fonts installed on the host (the
   container has Liberation via the LibreOffice font packages); animated GIFs
   flatten onto a white canvas when converting to non-GIF targets.

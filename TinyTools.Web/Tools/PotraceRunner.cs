@@ -93,9 +93,14 @@ public sealed class PotraceRunner
 
     /// <summary>
     /// Vectorizes a monochrome PBM (potrace's native input: it rejects PNG)
-    /// and returns the SVG bytes.
+    /// and returns the SVG bytes. An optional <paramref name="fillColor"/>
+    /// ("#rrggbb") colors the traced foreground — the color raster->SVG path
+    /// traces one layer per palette color.
     /// </summary>
-    public async Task<byte[]> TraceAsync(byte[] pbmBytes, CancellationToken cancellationToken = default)
+    public async Task<byte[]> TraceAsync(
+        byte[] pbmBytes,
+        CancellationToken cancellationToken = default,
+        string? fillColor = null)
     {
         EnsureInstalled();
         var executable = FindExecutable()!;
@@ -121,6 +126,11 @@ public sealed class PotraceRunner
             startInfo.ArgumentList.Add("-s");
             startInfo.ArgumentList.Add("-t");
             startInfo.ArgumentList.Add("2");
+            if (fillColor is not null)
+            {
+                startInfo.ArgumentList.Add("-C");
+                startInfo.ArgumentList.Add(fillColor);
+            }
             startInfo.ArgumentList.Add("-o");
             startInfo.ArgumentList.Add(outputPath);
             startInfo.ArgumentList.Add(inputPath);
@@ -175,7 +185,7 @@ public sealed class PotraceRunner
             {
                 throw new ConversionException(
                     "The image is too complex to vectorize: the traced SVG exceeds " +
-                    $"{MaxPotraceSvgBytes / (1024 * 1024)} MB. Use simpler black-on-white artwork.");
+                    $"{MaxPotraceSvgBytes / (1024 * 1024)} MB. Use simpler artwork.");
             }
 
             return await File.ReadAllBytesAsync(outputPath, cancellationToken);

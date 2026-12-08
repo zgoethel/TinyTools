@@ -58,7 +58,7 @@ Available conversions (home page lists them; all live under `/converter/{from}/{
 | PDF → DOCX / TXT | PdfPig + Open XML (in-process) | best-effort: re-extracts text into paragraphs; images, tables, multi-column layouts and scanned (OCR) PDFs are not preserved/supported |
 | raster → raster (PNG, JPEG, WebP, GIF, BMP, TIFF) | Magick.NET (in-process) | one route covers every member pair; animated GIFs stay animated when the target is GIF (otherwise all frames flatten onto white); transparent sources are composited onto white for JPEG/BMP/TIFF |
 | SVG → raster | Svg.Skia (in-process) | huge viewports are scaled down to `ImageMaxPixels` instead of rejected; SVG `<text>` only renders with fonts installed on the host |
-| raster → SVG | potrace subprocess | monochrome vectorization: dark pixels are the foreground; black-on-white artwork traces best; color/photo detail is lost. Needs `potrace` on the host (Ubuntu: `apt-get install potrace`, macOS: `brew install potrace`) |
+| raster → SVG | potrace subprocess | color vectorization: uploads are quantized to ≤12 flat color layers, each traced by its own potrace pass and stacked as filled paths (white stays background/transparent); fully achromatic images (grays included) keep the single-color monochrome trace; photos become posterized blobs. Needs `potrace` on the host (Ubuntu: `apt-get install potrace`, macOS: `brew install potrace`) |
 
 The UI at `/converter/**` has a shared header with a "from" dropdown (only
 formats that actually convert to something) and a "to" dropdown filtered to the
