@@ -25,12 +25,14 @@ public class IndexModel : PageModel
         var (from, to) = route.RepresentativePair();
 
         var isGrouped = route.From is ConversionFamily || route.To is ConversionFamily;
+        var fromLabel = Describe(route.From);
+        var toLabel = Describe(route.To);
         var description = isGrouped
-            ? $"{Describe(route.From)} \u2192 {Describe(route.To)}"
+            ? Join(fromLabel, toLabel)
             : $"Convert a {from.Extension} file to {to.Extension}.";
 
         return new ConversionCard(
-            $"{route.From.DisplayName} \u2192 {route.To.DisplayName}",
+            Join(route.From.DisplayName, route.To.DisplayName),
             description,
             $"/converter/{from.Id}/{to.Id}");
     }).ToList();
@@ -55,4 +57,8 @@ public class IndexModel : PageModel
         endpoint is ConversionFamily family
             ? string.Join("/", family.Members.Select(m => m.DisplayName))
             : endpoint.DisplayName;
+
+    /// <summary>"A → B", collapsing to one label when both sides read the same.</summary>
+    private static string Join(string from, string to) =>
+        from == to ? from : $"{from} \u2192 {to}";
 }
