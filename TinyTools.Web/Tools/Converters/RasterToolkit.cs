@@ -179,6 +179,7 @@ internal static class RasterToolkit
             "gif" => MagickFormat.Gif,
             "bmp" => MagickFormat.Bmp,
             "tiff" => MagickFormat.Tiff,
+            "ico" => MagickFormat.Ico,
             _ => throw new ConversionException($"Conversion to {target.DisplayName} is not supported."),
         };
 

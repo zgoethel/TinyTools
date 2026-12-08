@@ -25,6 +25,15 @@ touching the project. See README.md for user-facing setup.
   `Pages/Shared/_ConverterLayout.cshtml` + `_ConverterControls.cshtml` (the
   layout reads the page model's `Controls` snapshot), with client behaviour in
   `wwwroot/js/converter.js` (reads the `#converterData` JSON block).
+- `/resize` is NOT a conversion route (the registry has no X→X routes and
+  `ConversionContext` carries no size params): `Pages/Resize/` +
+  `Tools/Converters/ImageResizeService.cs` (singleton, its own
+  `SemaphoreSlim(1,1)` gate) implement Dimensions (with aspect lock),
+  Percent and FileSize modes; output formats come from `Formats.ResizeTargets`,
+  input accepts any raster ImageMagick identifies (ICO is write-only — see
+  quirks), client behaviour in
+  `wwwroot/js/resize.js`. FileSize mode searches quality (jpg/webp only)
+  then scale (longest side never below 16px) and strips metadata.
 - Converters apply back-pressure with static `SemaphoreSlim(1,1)` gates (one
   conversion per handler at a time): PDF→DOCX keeps upload buffer + parsed PDF
   + output DOCX in memory, and DOCX→PDF caps concurrent soffice instances.
@@ -153,6 +162,14 @@ touching the project. See README.md for user-facing setup.
   flatten onto a white canvas when converting to non-GIF targets.
 - DOCX→PDF needs LibreOffice on the host (installed in the Docker image and on
   this Mac); without it the conversion fails with an actionable message.
+- Resize: ICO output is capped at 256x256; FileSize mode always re-encodes and
+  strips metadata (and can only guarantee the byte target for jpg/webp/lossy
+  paths — lossless targets rely on downscaling); source formats ImageMagick
+  can read but not write fall back to PNG output; enlargement is capped by the
+  `Converter:ImageMaxPixels` budget. Quirk: ImageMagick cannot auto-identify
+  ICO *blobs* (magic bytes unsupported on read) — re-reading resize output
+  must pass an explicit `MagickFormat`, and tests probe ICO via the file
+  extension/format hint.
 - No HTTPS/TLS story inside the container; termination (if any) is an upstream
   deployment concern.
 - LICENSE still contains the `[Year]` placeholder from the MIT template —

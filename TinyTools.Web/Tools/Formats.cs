@@ -31,6 +31,9 @@ public static class Formats
     public static readonly ConversionFormat Svg = new(
         "svg", "SVG", ".svg", "image/svg+xml");
 
+    public static readonly ConversionFormat Ico = new(
+        "ico", "ICO", ".ico", "image/vnd.microsoft.icon");
+
     /// <summary>
     /// Pixel-based image formats that transcode interchangeably through a
     /// single handler. SVG deliberately stays outside this family: it is a
@@ -38,4 +41,10 @@ public static class Formats
     /// </summary>
     public static readonly ConversionFamily RasterImages = new(
         "raster", "Image", [Png, Jpeg, Webp, Gif, Bmp, Tiff]);
+
+    /// <summary>
+    /// Formats the /resize tool can write. Uploads are accepted as any raster
+    /// format ImageMagick identifies; this is the curated write-side matrix.
+    /// </summary>
+    public static readonly IReadOnlyList<ConversionFormat> ResizeTargets = [Png, Jpeg, Webp, Gif, Bmp, Tiff, Ico];
 }

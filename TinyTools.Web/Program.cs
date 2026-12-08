@@ -35,6 +35,9 @@ builder.Services.AddSingleton<PdfToDocxConverter>();
 builder.Services.AddSingleton<ImageTranscodeConverter>();
 builder.Services.AddSingleton<SvgToRasterConverter>();
 builder.Services.AddSingleton<RasterToSvgConverter>();
+// The /resize tool is not a from->to conversion, so it sits outside the
+// registry; it shares the raster plumbing and upload limits.
+builder.Services.AddSingleton<ImageResizeService>();
 builder.Services.AddSingleton(sp => new ConversionRegistry(
 [
     new ConversionRoute(Formats.Docx, Formats.Pdf, sp.GetRequiredService<DocxToPdfConverter>()),

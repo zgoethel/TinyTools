@@ -37,6 +37,18 @@ public class IndexModel : PageModel
             description,
             $"/converter/{from.Id}/{to.Id}");
     }).ToList();
+    /// <summary>
+    /// Tools that are not format-to-format conversions and therefore not
+    /// registry routes (currently just /resize); they get their own home cards.
+    /// </summary>
+    public IReadOnlyList<ConversionCard> ToolCards =>
+    [
+        new ConversionCard(
+            "Resize images",
+            "Scale an image by resolution, percentage, or target file size.",
+            "/resize"),
+    ];
+
 
     public void OnGet()
     {
