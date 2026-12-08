@@ -22,10 +22,7 @@ public class IndexModel : PageModel
     /// </summary>
     public IReadOnlyList<ConversionCard> ConversionCards => _registry.Routes.Select(route =>
     {
-        var from = route.From.Expand().First();
-        var to = route.To.Expand()
-                     .FirstOrDefault(t => !string.Equals(t.Id, from.Id, StringComparison.OrdinalIgnoreCase))
-                 ?? route.To.Expand().First();
+        var (from, to) = route.RepresentativePair();
 
         var isGrouped = route.From is ConversionFamily || route.To is ConversionFamily;
         var description = isGrouped
@@ -37,6 +34,7 @@ public class IndexModel : PageModel
             description,
             $"/converter/{from.Id}/{to.Id}");
     }).ToList();
+
     /// <summary>
     /// Tools that are not format-to-format conversions and therefore not
     /// registry routes (currently just /resize); they get their own home cards.
@@ -48,7 +46,6 @@ public class IndexModel : PageModel
             "Scale an image by resolution, percentage, or target file size.",
             "/resize"),
     ];
-
 
     public void OnGet()
     {

@@ -63,6 +63,11 @@ public sealed class LibreOfficeRunner
             {
                 process.Kill(entireProcessTree: true);
             }
+
+            // Wait for the kill to land: deleting the work dir while dying
+            // soffice children still hold files makes the cleanup delete fail
+            // and leaks the (tens of MB) profile dir forever.
+            process.WaitForExit(5000);
         }
         catch (Exception)
         {
@@ -73,12 +78,16 @@ public sealed class LibreOfficeRunner
     /// <summary>
     /// Runs <c>soffice --headless --convert-to &lt;outputExtension&gt;</c> on a
     /// copy of <paramref name="input"/> and returns the converted bytes.
+    /// <paramref name="outputFilter"/> optionally pins LibreOffice's export
+    /// filter (e.g. <c>txt:Text (encoded):UTF8</c>); the output file is always
+    /// named <c>input.&lt;outputExtension&gt;</c> regardless.
     /// </summary>
     public async Task<byte[]> ConvertAsync(
         Stream input,
         string inputExtension,
         string outputExtension,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? outputFilter = null)
     {
         var executable = FindExecutable();
         if (executable is null)
@@ -115,7 +124,8 @@ public sealed class LibreOfficeRunner
             startInfo.ArgumentList.Add("--norestore");
             startInfo.ArgumentList.Add("--nologo");
             startInfo.ArgumentList.Add("--convert-to");
-            startInfo.ArgumentList.Add(outputExtension.TrimStart('.'));
+            startInfo.ArgumentList.Add(
+                outputFilter ?? outputExtension.TrimStart('.'));
             startInfo.ArgumentList.Add("--outdir");
             startInfo.ArgumentList.Add(workDir);
             startInfo.ArgumentList.Add(inputPath);

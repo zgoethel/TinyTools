@@ -13,12 +13,19 @@ touching the project. See README.md for user-facing setup.
   `ConversionRegistry` is the centralized from→to mapping (it drives both the
   `/converter` dropdowns and the POST handlers); route endpoints are either a
   concrete `ConversionFormat` or a `ConversionFamily` of interchangeable
-  formats (raster⇄raster is ONE family route instead of N×N pair routes);
-  converters receive a `ConversionContext(From, To)` so one handler knows the
-  concrete pair. `IConverter` implementations live in `Tools/Converters/`
-  (`RasterToolkit` is the shared Magick.NET decode/encode plumbing, with the
-  pixel-budget guard); `LibreOfficeRunner` shells out to headless `soffice`
-  for DOCX→PDF and `PotraceRunner` shells out to `potrace` for raster→SVG;
+  formats (raster⇄raster and document⇄document are ONE family route
+  each instead of N×N pair routes); converters receive a
+  `ConversionContext(From, To)` so one handler knows the concrete pair, and
+  `ConversionRoute.RepresentativePair()` expands a family route to the
+  concrete pair used by the `/converter` landing redirect and home-page card
+  links. `IConverter` implementations live in `Tools/Converters/`:
+  `RasterToolkit` is the shared Magick.NET decode/encode plumbing (with the
+  pixel-budget guard), `DocumentTranscodeConverter` handles every
+  doc/docx/odt/rtf/txt pair plus →PDF via `LibreOfficeRunner` (headless
+  `soffice`; one extension-generic run, TXT output pins the
+  `txt:Text (encoded):UTF8` filter), `PdfTextExtractor` is the shared PdfPig
+  paragraph reconstruction behind PDF→DOCX and PDF→TXT, and
+  `PotraceRunner` shells out to `potrace` for raster→SVG;
   `ConverterSettings` binds the `Converter` section of appsettings.
 - `TinyTools.Web/Pages/Converter/` — one dynamic page, route
   `{from?}/{to?}`; its shared header (two dropdowns + swap button) is
@@ -35,8 +42,10 @@ touching the project. See README.md for user-facing setup.
   `wwwroot/js/resize.js`. FileSize mode searches quality (jpg/webp only)
   then scale (longest side never below 16px) and strips metadata.
 - Converters apply back-pressure with static `SemaphoreSlim(1,1)` gates (one
-  conversion per handler at a time): PDF→DOCX keeps upload buffer + parsed PDF
-  + output DOCX in memory, and DOCX→PDF caps concurrent soffice instances.
+  conversion per handler at a time): PDF→DOCX and PDF→TXT keep upload
+  buffer + parsed PDF + output document in memory, and
+  `DocumentTranscodeConverter`'s single static gate (shared by its two
+  registered routes) caps concurrent soffice instances.
 - `TinyTools.Tests/` — xUnit test suite, project-references `TinyTools.Web`.
   Add one test class per tool/converter. PDF fixtures are generated via
   LibreOffice (`TestFiles.BuildPdfAsync`); LibreOffice-dependent tests return
@@ -142,6 +151,9 @@ touching the project. See README.md for user-facing setup.
 - Image conversions must go through the pixel-budget check (`Converter:
   ImageMaxPixels`) before decoding; decoder pixel buffers are native
   allocations invisible to the GC, so a 1 GB upload can otherwise OOM the box.
+  Likewise PDF→DOCX/TXT enforce `Converter:PdfMaxPages` before parsing
+  (line grouping is quadratic in words per page), and cancel checks run
+  inside the grouping loops so one huge page cannot hold the gate open.
 - Each tool is a Razor page under `TinyTools.Web/Pages/` linked from the home
   page once it exists.
 - Server request-size limits (`Kestrel.MaxRequestBodySize`,
@@ -153,15 +165,22 @@ touching the project. See README.md for user-facing setup.
 
 ## Known gaps (be honest about these in any work)
 
-- PDF→DOCX is best-effort text only: no images, tables, two-column layout or
-  OCR; scanned PDFs are rejected with a clear error.
+- PDF→DOCX and PDF→TXT are best-effort text only: no images, tables,
+  two-column layout or OCR; scanned PDFs are rejected with a clear error.
+  Paragraphs are reconstructed heuristically (blank vertical gaps > 1.8× the
+  median glyph height split paragraphs; consecutive lines are joined).
 - raster→SVG is monochrome vectorization (potrace): color, gradients and
   photo detail are lost; black-on-white artwork gives the best traces.
 - SVG→raster renders `<text>` only for fonts installed on the host (the
   container has Liberation via the LibreOffice font packages); animated GIFs
   flatten onto a white canvas when converting to non-GIF targets.
-- DOCX→PDF needs LibreOffice on the host (installed in the Docker image and on
-  this Mac); without it the conversion fails with an actionable message.
+- Document conversions (doc/docx/odt/rtf/txt ⇄ each other and →PDF) need
+  LibreOffice on the host (installed in the Docker image and on this Mac);
+  without it the conversion fails with an actionable message. TXT is lossy
+  both directions: formatting collapses on the way out, and LibreOffice
+  wraps long lines on the way in (.csv is deliberately NOT accepted: it
+  would route to Calc). LibreOffice's import is forgiving — junk bytes
+  named .docx may open as plain text and "convert" rather than error.
 - Resize: ICO output is capped at 256x256; FileSize mode always re-encodes and
   strips metadata (and can only guarantee the byte target for jpg/webp/lossy
   paths — lossless targets rely on downscaling); source formats ImageMagick

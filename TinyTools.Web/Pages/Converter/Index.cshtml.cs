@@ -45,9 +45,13 @@ public class IndexModel : PageModel
         if (string.IsNullOrEmpty(from))
         {
             var defaultRoute = _registry.DefaultRoute;
-            return defaultRoute is null
-                ? NotFound()
-                : Redirect($"/converter/{defaultRoute.From.Id}/{defaultRoute.To.Id}");
+            if (defaultRoute is null)
+            {
+                return NotFound();
+            }
+
+            var (fromFormat, toFormat) = defaultRoute.RepresentativePair();
+            return Redirect($"/converter/{fromFormat.Id}/{toFormat.Id}");
         }
 
         // Unknown "from", or one with no conversions at all: start over.

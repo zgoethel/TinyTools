@@ -36,14 +36,18 @@ internal static class TestFiles
     }
 
     /// <summary>Builds a DOCX with one paragraph per line, then converts it with LibreOffice.</summary>
-    public static async Task<byte[]> BuildPdfAsync(params string[] lines)
+    public static async Task<byte[]> BuildPdfAsync(params string[] lines) =>
+        await ConvertDocumentAsync(BuildDocx(lines), Formats.Docx, Formats.Pdf);
+
+    /// <summary>Runs one headless LibreOffice conversion (fixture building + reuse).</summary>
+    public static async Task<byte[]> ConvertDocumentAsync(
+        byte[] input, ConversionFormat from, ConversionFormat to)
     {
-        var docx = BuildDocx(lines);
-        var converter = new DocxToPdfConverter(new LibreOfficeRunner(new ConverterSettings()));
-        await using var pdf = await converter.ConvertAsync(
-            new MemoryStream(docx), new ConversionContext(Formats.Docx, Formats.Pdf));
+        var converter = new DocumentTranscodeConverter(new LibreOfficeRunner(new ConverterSettings()));
+        await using var output = await converter.ConvertAsync(
+            new MemoryStream(input), new ConversionContext(from, to));
         using var copy = new MemoryStream();
-        await pdf.CopyToAsync(copy);
+        await output.CopyToAsync(copy);
         return copy.ToArray();
     }
 

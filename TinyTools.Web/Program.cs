@@ -30,8 +30,9 @@ builder.WebHost.ConfigureKestrel(options =>
 // all a new tool needs to appear in the /converter UI and backend.
 builder.Services.AddSingleton<LibreOfficeRunner>();
 builder.Services.AddSingleton<PotraceRunner>();
-builder.Services.AddSingleton<DocxToPdfConverter>();
+builder.Services.AddSingleton<DocumentTranscodeConverter>();
 builder.Services.AddSingleton<PdfToDocxConverter>();
+builder.Services.AddSingleton<PdfToTextConverter>();
 builder.Services.AddSingleton<ImageTranscodeConverter>();
 builder.Services.AddSingleton<SvgToRasterConverter>();
 builder.Services.AddSingleton<RasterToSvgConverter>();
@@ -40,8 +41,15 @@ builder.Services.AddSingleton<RasterToSvgConverter>();
 builder.Services.AddSingleton<ImageResizeService>();
 builder.Services.AddSingleton(sp => new ConversionRegistry(
 [
-    new ConversionRoute(Formats.Docx, Formats.Pdf, sp.GetRequiredService<DocxToPdfConverter>()),
+    // One family route covers every document x document pair (doc, DOCX,
+    // ODT, RTF, TXT; self-pairs dropped) plus every document -> PDF export;
+    // PDF stays outside the family like SVG does for images: parsing PDF
+    // back is best-effort text only, hence the two explicit return routes.
+    // Registered first so /converter lands on docx -> pdf, the flagship pair.
+    new ConversionRoute(Formats.Documents, Formats.Pdf, sp.GetRequiredService<DocumentTranscodeConverter>()),
+    new ConversionRoute(Formats.Documents, Formats.Documents, sp.GetRequiredService<DocumentTranscodeConverter>()),
     new ConversionRoute(Formats.Pdf, Formats.Docx, sp.GetRequiredService<PdfToDocxConverter>()),
+    new ConversionRoute(Formats.Pdf, Formats.Txt, sp.GetRequiredService<PdfToTextConverter>()),
     // One family route covers every raster x raster pair (self-pairs like
     // PNG -> PNG are dropped by the registry); SVG gets its own one-way pair.
     new ConversionRoute(Formats.RasterImages, Formats.RasterImages, sp.GetRequiredService<ImageTranscodeConverter>()),

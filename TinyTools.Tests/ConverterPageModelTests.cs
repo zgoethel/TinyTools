@@ -37,9 +37,13 @@ public class ConverterPageModelTests
         var converterSettings = settings ?? new ConverterSettings();
         var registry = new ConversionRegistry([
             new ConversionRoute(
-                Formats.Docx, Formats.Pdf,
-                new DocxToPdfConverter(new LibreOfficeRunner(converterSettings))),
-            new ConversionRoute(Formats.Pdf, Formats.Docx, new PdfToDocxConverter()),
+                Formats.Documents, Formats.Pdf,
+                new DocumentTranscodeConverter(new LibreOfficeRunner(converterSettings))),
+            new ConversionRoute(
+                Formats.Documents, Formats.Documents,
+                new DocumentTranscodeConverter(new LibreOfficeRunner(converterSettings))),
+            new ConversionRoute(Formats.Pdf, Formats.Docx, new PdfToDocxConverter(new ConverterSettings())),
+            new ConversionRoute(Formats.Pdf, Formats.Txt, new PdfToTextConverter(new ConverterSettings())),
             new ConversionRoute(
                 Formats.RasterImages, Formats.RasterImages, new ImageTranscodeConverter(converterSettings)),
             new ConversionRoute(Formats.Svg, Formats.RasterImages, new SvgToRasterConverter(converterSettings)),
@@ -203,5 +207,30 @@ public class ConverterPageModelTests
         var result = Assert.IsType<FileStreamResult>(await model.OnPostAsync("jpg", "png", file));
 
         Assert.Equal(Formats.Png.ContentType, result.ContentType);
+    }
+
+    [Theory]
+    [InlineData("notes.md")]
+    [InlineData("notes.log")]
+    public async Task PostAcceptsTextExtensionAliases(string fileName)
+    {
+        // .md/.log uploads must be accepted for the "txt" source (aliases).
+        var file = new FakeFile(fileName, "Hello, alias."u8.ToArray());
+
+        var result = Assert.IsType<FileStreamResult>(await CreateModel().OnPostAsync("txt", "pdf", file));
+
+        Assert.Equal(Formats.Pdf.ContentType, result.ContentType);
+    }
+
+    [Fact]
+    public async Task PostWithDisguisedExecutableIsRejected()
+    {
+        // A disallowed extension never reaches a converter, even for "txt".
+        var file = new FakeFile("x.exe", new byte[] { 1, 2, 3 });
+
+        var result = Assert.IsType<BadRequestObjectResult>(
+            await CreateModel().OnPostAsync("txt", "pdf", file));
+
+        Assert.Equal(400, result.StatusCode);
     }
 }

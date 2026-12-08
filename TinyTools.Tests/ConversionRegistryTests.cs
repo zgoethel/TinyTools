@@ -6,7 +6,7 @@ namespace TinyTools.Tests;
 public class ConversionRegistryTests
 {
     private static ConversionRoute Route(ConversionFormat from, ConversionFormat to) =>
-        new(from, to, new PdfToDocxConverter());
+        new(from, to, new PdfToDocxConverter(new ConverterSettings()));
 
     private static ConversionFormat Format(string id) => new(id, id.ToUpperInvariant(), "." + id, "application/octet-stream");
 
@@ -81,9 +81,9 @@ public class ConversionRegistryTests
     }
 
     private static ConversionRegistry ImageRegistry() => new([
-        new ConversionRoute(Formats.RasterImages, Formats.RasterImages, new PdfToDocxConverter()),
-        new ConversionRoute(Formats.Svg, Formats.RasterImages, new PdfToDocxConverter()),
-        new ConversionRoute(Formats.RasterImages, Formats.Svg, new PdfToDocxConverter()),
+        new ConversionRoute(Formats.RasterImages, Formats.RasterImages, new PdfToDocxConverter(new ConverterSettings())),
+        new ConversionRoute(Formats.Svg, Formats.RasterImages, new PdfToDocxConverter(new ConverterSettings())),
+        new ConversionRoute(Formats.RasterImages, Formats.Svg, new PdfToDocxConverter(new ConverterSettings())),
     ]);
 
     [Fact]
@@ -119,7 +119,7 @@ public class ConversionRegistryTests
         var single = new ConversionFamily("solo", "Solo", [Format("zip")]);
 
         Assert.Throws<ArgumentException>(() => new ConversionRegistry([
-            new ConversionRoute(single, single, new PdfToDocxConverter()),
+            new ConversionRoute(single, single, new PdfToDocxConverter(new ConverterSettings())),
         ]));
     }
 

@@ -7,7 +7,21 @@ namespace TinyTools.Web.Tools;
 public sealed record ConversionRoute(
     IConversionEndpoint From,
     IConversionEndpoint To,
-    IConverter Converter);
+    IConverter Converter)
+{
+    /// <summary>
+    /// A concrete (from, to) pair with distinct formats that stands in for
+    /// this route in links (family routes have no format ids of their own).
+    /// </summary>
+    public (ConversionFormat From, ConversionFormat To) RepresentativePair()
+    {
+        var from = From.Expand().First();
+        var to = To.Expand()
+                     .FirstOrDefault(t => !string.Equals(t.Id, from.Id, StringComparison.OrdinalIgnoreCase))
+                 ?? To.Expand().First();
+        return (from, to);
+    }
+}
 
 /// <summary>
 /// Centralized mapping of which formats can be converted to which, together

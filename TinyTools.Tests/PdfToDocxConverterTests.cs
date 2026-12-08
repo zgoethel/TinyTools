@@ -5,7 +5,7 @@ namespace TinyTools.Tests;
 
 public class PdfToDocxConverterTests
 {
-    private static readonly PdfToDocxConverter Converter = new();
+    private static readonly PdfToDocxConverter Converter = new(new ConverterSettings());
 
     private static readonly ConversionContext PdfToDocx = new(Formats.Pdf, Formats.Docx);
 

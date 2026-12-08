@@ -53,8 +53,9 @@ Available conversions (home page lists them; all live under `/converter/{from}/{
 
 | Conversion | Powered by | Notes |
 |---|---|---|
-| DOCX → PDF | headless LibreOffice | requires LibreOffice on the host (macOS: `brew install --cask libreoffice`); the app auto-probes `/Applications/LibreOffice.app/...`, PATH and standard Linux locations |
-| PDF → DOCX | PdfPig + Open XML (in-process) | best-effort: re-extracts text into paragraphs; images, tables, multi-column layouts and scanned (OCR) PDFs are not preserved/supported |
+| document ⇄ document (DOCX, DOC, ODT, RTF, TXT) | headless LibreOffice | one route covers every member pair; TXT is lossy both directions (formatting collapses going out, long lines get wrapped coming in); TXT also accepts `.md`, `.text`, `.log`, `.asc` uploads |
+| document → PDF | headless LibreOffice | requires LibreOffice on the host (macOS: `brew install --cask libreoffice`); the app auto-probes `/Applications/LibreOffice.app/...`, PATH and standard Linux locations |
+| PDF → DOCX / TXT | PdfPig + Open XML (in-process) | best-effort: re-extracts text into paragraphs; images, tables, multi-column layouts and scanned (OCR) PDFs are not preserved/supported |
 | raster → raster (PNG, JPEG, WebP, GIF, BMP, TIFF) | Magick.NET (in-process) | one route covers every member pair; animated GIFs stay animated when the target is GIF (otherwise all frames flatten onto white); transparent sources are composited onto white for JPEG/BMP/TIFF |
 | SVG → raster | Svg.Skia (in-process) | huge viewports are scaled down to `ImageMaxPixels` instead of rejected; SVG `<text>` only renders with fonts installed on the host |
 | raster → SVG | potrace subprocess | monochrome vectorization: dark pixels are the foreground; black-on-white artwork traces best; color/photo detail is lost. Needs `potrace` on the host (Ubuntu: `apt-get install potrace`, macOS: `brew install potrace`) |
@@ -74,7 +75,8 @@ download named after the input file.
   "LibreOfficeTimeoutSeconds": 120,
   "PotracePath": "",
   "PotraceTimeoutSeconds": 120,
-  "ImageMaxPixels": 50000000
+  "ImageMaxPixels": 50000000,
+  "PdfMaxPages": 1000
 }
 ```
 
@@ -90,6 +92,8 @@ download named after the input file.
 - `ImageMaxPixels` — decompression-bomb guard for image conversions: the max
   total pixels (all frames counted) an upload may expand to (default 50 MP).
   SVG→raster scales huge viewports down to this budget instead of failing.
+- `PdfMaxPages` — page-count guard for the PDF return routes: PDFs with more
+  pages than this are rejected before parsing (default 1000).
 
 ## Image resize (`/resize`)
 

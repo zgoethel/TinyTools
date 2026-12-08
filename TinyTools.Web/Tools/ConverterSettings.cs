@@ -35,4 +35,12 @@ public sealed class ConverterSettings
     /// image) an upload may expand to before it is rejected (default 50 MP).
     /// </summary>
     public long ImageMaxPixels { get; set; } = 50_000_000;
+
+    /// <summary>
+    /// Resource guard for the PDF return routes: the maximum page count a
+    /// PDF upload may have before it is rejected. Paragraph reconstruction
+    /// is quadratic in words per page and the whole PDF is parsed in
+    /// memory (default 1000 pages).
+    /// </summary>
+    public int PdfMaxPages { get; set; } = 1000;
 }
