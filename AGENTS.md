@@ -8,7 +8,9 @@ touching the project. See README.md for user-facing setup.
 - `TinyTools.slnx` — solution in the new .NET 10 XML solution format (not `.sln`).
 - `TinyTools.Web/` — ASP.NET Core Razor Pages app. All tools are pages under
   `TinyTools.Web/Pages/` (one page + page-model class per tool); shared layout
-  in `Pages/Shared/_Layout.cshtml`.
+  in `Pages/Shared/_Layout.cshtml`. Page-top headers use the shared
+  `.page-title` class (`wwwroot/css/site.css`, Bootstrap h3 sizing) instead of
+  ad-hoc h1–h6 utility sizing classes.
 - `TinyTools.Web/Tools/` — converter core, all plain C# (no MVC references):
   `ConversionRegistry` is the centralized from→to mapping (it drives both the
   `/converter` dropdowns and the POST handlers); route endpoints are either a
