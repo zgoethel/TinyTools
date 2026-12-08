@@ -268,14 +268,32 @@ public class ImageResizeServiceTests
     public async Task FileSizeModeLeavesAlreadyFittingUploadsUnscaled()
     {
         var service = CreateService();
-        using var input = new MemoryStream(TestFiles.BuildRasterImage("png", 40, 40));
+        var png = TestFiles.BuildRasterImage("png", 40, 40);
+        using var input = new MemoryStream(png);
 
         var result = await service.ResizeAsync(input, new ImageResizeRequest(
             ResizeMode.FileSize, TargetBytes: 100_000));
 
         Assert.Equal(40, result.Width);
         Assert.Equal(40, result.Height);
-        Assert.Contains("already fits", result.Note);
+        Assert.Contains("already within the maximum size", result.Note);
+
+        // True no-op: byte-identical passthrough, not a re-encode.
+        using var copy = new MemoryStream();
+        result.Stream.CopyTo(copy);
+        Assert.Equal(png, copy.ToArray());
+    }
+
+    [Fact]
+    public async Task FileSizeModeConvertsEvenFittingUploadsWhenFormatChanges()
+    {
+        var service = CreateService();
+        using var input = new MemoryStream(TestFiles.BuildRasterImage("png", 40, 40));
+
+        var result = await service.ResizeAsync(input, new ImageResizeRequest(
+            ResizeMode.FileSize, TargetBytes: 100_000, OutputFormat: Formats.Jpeg));
+
+        Assert.Equal(MagickFormat.Jpeg, ResultInfo(result.Stream).Format);
     }
 
     [Fact]

@@ -78,21 +78,37 @@ public sealed class ImageResizeService
                 data = buffered.ToArray();
             }
 
-            MagickFormat sourceFormat;
+            MagickImageInfo info;
             try
             {
-                sourceFormat = new MagickImageInfo(data).Format;
+                info = new MagickImageInfo(data);
             }
             catch (MagickErrorException ex)
             {
                 throw new ConversionException("The file could not be read as an image.", ex);
             }
 
+            var sourceFormat = info.Format;
+
             if (NotRaster.Contains(sourceFormat))
             {
                 throw new ConversionException(
                     "Resizing works on raster images; convert SVG or document " +
                     "formats first on the Converters page.");
+            }
+
+            // The file-size mode means "at most this many bytes": an upload that
+            // already fits and keeps its format is returned untouched — no
+            // re-encode, no metadata loss, byte-identical output.
+            var sameFormat = MapFormat(sourceFormat);
+            if (request.Mode == ResizeMode.FileSize && request.TargetBytes >= data.Length &&
+                sameFormat is not null &&
+                (request.OutputFormat is null || request.OutputFormat.Id == sameFormat.Id))
+            {
+                return new ResizeResult(
+                    new MemoryStream(data, writable: false), sameFormat,
+                    (int)info.Width, (int)info.Height, data.Length,
+                    "The upload is already within the maximum size; it was returned unchanged.");
             }
 
             using var frames = await RasterToolkit.DecodeAsync(

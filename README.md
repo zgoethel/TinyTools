@@ -102,11 +102,15 @@ read. Output format is selectable among PNG, JPEG, WebP, GIF, BMP, TIFF and
 ICO (defaults to the source format, falling back to PNG when that cannot be
 written back). Three modes:
 
-- **Dimensions** — set a target width and/or height; an *aspect-ratio lock*
-  checkbox fits the image inside the box instead of stretching it.
+- **Dimensions** — set a target width and/or height; choosing a file fills in
+  its current size, and the *aspect-ratio lock* checkbox (on by default)
+  mirrors your edits to the other box so the image is fitted, not stretched.
 - **Percent** — scale by a percentage (enlargement allowed, up to the
-  `ImageMaxPixels` budget).
-- **Target file size** — enter a size in KB/MB; the tool searches quality
-  (JPEG/WebP) and then scale until the output fits, always re-encoding and
-  stripping metadata. Animated GIFs keep their frames; ICO output is capped
-  at 256x256.
+  `ImageMaxPixels` budget); the page previews the resolution, e.g.
+  `400x300 -> 200x150`.
+- **Maximum file size** — enter a size in KB/MB and the result never exceeds
+  it; an upload already smaller than the maximum (with the format unchanged)
+  is returned as-is. Otherwise the tool searches quality (JPEG/WebP) and then
+  scale until the output fits, re-encoding and stripping metadata. The page
+  tells you which case applies before you submit. Animated GIFs keep their
+  frames; ICO output is capped at 256x256.

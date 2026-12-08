@@ -39,8 +39,12 @@ touching the project. See README.md for user-facing setup.
   Percent and FileSize modes; output formats come from `Formats.ResizeTargets`,
   input accepts any raster ImageMagick identifies (ICO is write-only — see
   quirks), client behaviour in
-  `wwwroot/js/resize.js`. FileSize mode searches quality (jpg/webp only)
-  then scale (longest side never below 16px) and strips metadata.
+  `wwwroot/js/resize.js`. FileSize mode means "at most": an upload already
+  under the maximum (with format unchanged) is returned byte-identical
+  (no-op); otherwise it searches quality (jpg/webp only) then scale (longest
+  side never below 16px), stripping metadata. The JS probes the picked image
+  (dimensions/aspect prefill, live aspect-lock sync, percent previews,
+  fit hints).
 - Converters apply back-pressure with static `SemaphoreSlim(1,1)` gates (one
   conversion per handler at a time): PDF→DOCX and PDF→TXT keep upload
   buffer + parsed PDF + output document in memory, and

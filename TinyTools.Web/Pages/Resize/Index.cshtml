@@ -18,6 +18,7 @@
         </label>
         <input type="file" id="fileInput" name="file" class="form-control" required
                accept="@Model.AcceptExtensions" />
+        <p id="sourceInfo" class="text-muted small mt-2 d-none"></p>
     </div>
 
     <fieldset class="mb-3">
@@ -36,7 +37,7 @@
             <div class="form-check">
                 <input class="form-check-input" type="radio" name="mode"
                        id="modeFilesize" value="filesize" />
-                <label class="form-check-label" for="modeFilesize">Target file size</label>
+                <label class="form-check-label" for="modeFilesize">Maximum file size</label>
             </div>
         </div>
     </fieldset>
@@ -73,10 +74,11 @@
             <span class="input-group-text">%</span>
         </div>
         <p class="text-muted small mt-2">Under 100 % shrinks, over 100 % enlarges.</p>
+        <p id="percentPreview" class="text-muted small mt-1 d-none"></p>
     </div>
 
     <div class="mb-3 d-none" id="pane-filesize">
-        <label for="targetSizeInput" class="form-label">Target file size</label>
+        <label for="targetSizeInput" class="form-label">Maximum file size</label>
         <div class="input-group" style="max-width: 20rem">
             <input type="number" id="targetSizeInput" name="targetSize" class="form-control"
                    min="1" step="0.1" value="200" inputmode="decimal" />
@@ -87,9 +89,11 @@
             </select>
         </div>
         <p class="text-muted small mt-2">
-            The image is scaled (and JPEG/WebP quality lowered) until the result
-            fits; metadata is stripped and the output stays at or below the target.
+            The result never exceeds this size: the image is scaled (and JPEG/WebP
+            quality lowered) until it fits; metadata is stripped. An upload that is
+            already smaller than this maximum is returned unchanged.
         </p>
+        <p id="fitHint" class="small mt-1 d-none"></p>
     </div>
 
     <div class="mb-3" style="max-width: 20rem">
