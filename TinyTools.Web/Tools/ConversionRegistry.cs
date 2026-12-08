@@ -1,0 +1,120 @@
+namespace TinyTools.Web.Tools;
+
+/// <summary>
+/// One registered from/to conversion (concrete formats or whole families)
+/// with the handler that powers it.
+/// </summary>
+public sealed record ConversionRoute(
+    IConversionEndpoint From,
+    IConversionEndpoint To,
+    IConverter Converter);
+
+/// <summary>
+/// Centralized mapping of which formats can be converted to which, together
+/// with the handler for each pair. Routes may cover entire format families
+/// (e.g. raster image transcoding), which keeps N interchangeable formats to
+/// a handful of routes. The UI (dropdowns, swap button) and the backend
+/// (conversion requests) both read from this registry, so a new tool only
+/// needs to register a route here.
+/// </summary>
+public sealed class ConversionRegistry
+{
+    private readonly List<ConversionRoute> _routes;
+
+    public ConversionRegistry(IEnumerable<ConversionRoute> routes)
+    {
+        _routes = routes.ToList();
+        foreach (var route in _routes)
+        {
+            if (_routes.Count(r =>
+                    string.Equals(r.From.Id, route.From.Id, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(r.To.Id, route.To.Id, StringComparison.OrdinalIgnoreCase)) > 1)
+            {
+                throw new ArgumentException($"Duplicate route {route.From.Id} -> {route.To.Id}.");
+            }
+
+            // A route is degenerate when its expansion contains no (from, to)
+            // pair with distinct formats (e.g. "docx -> docx").
+            bool hasUsablePair = route.From.Expand().Any(from =>
+                route.To.Expand().Any(to =>
+                    !string.Equals(from.Id, to.Id, StringComparison.OrdinalIgnoreCase)));
+            if (!hasUsablePair)
+            {
+                throw new ArgumentException($"'{route.From.Id}' cannot convert to itself.");
+            }
+        }
+    }
+
+    public IReadOnlyList<ConversionRoute> Routes => _routes;
+
+    /// <summary>Every concrete format covered by any route, ordered by display name.</summary>
+    public IReadOnlyList<ConversionFormat> AllFormats => _routes
+        .SelectMany(r => r.From.Expand().Concat(r.To.Expand()))
+        .DistinctBy(f => f.Id, StringComparer.OrdinalIgnoreCase)
+        .OrderBy(f => f.DisplayName, StringComparer.OrdinalIgnoreCase)
+        .ToList();
+
+    /// <summary>
+    /// Formats allowed in the "from" dropdown: only formats that actually have
+    /// at least one conversion target.
+    /// </summary>
+    public IReadOnlyList<ConversionFormat> SourceFormats => AllFormats
+        .Where(f => _routes.Any(r => r.From.Matches(f)))
+        .ToList();
+
+    /// <summary>
+    /// Formats a given source can be converted to (for the "to" dropdown).
+    /// Family targets expand to their members; degenerate self-conversions
+    /// (e.g. PNG -> PNG) are dropped.
+    /// </summary>
+    public IReadOnlyList<ConversionFormat> TargetsFor(string fromId)
+    {
+        var from = ResolveFormat(fromId);
+        if (from is null)
+        {
+            return [];
+        }
+
+        return _routes
+            .Where(r => r.From.Matches(from))
+            .SelectMany(r => r.To.Expand())
+            .Where(to => !string.Equals(to.Id, from.Id, StringComparison.OrdinalIgnoreCase))
+            .DistinctBy(f => f.Id, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(f => f.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public bool CanConvert(string fromId, string toId) => Find(fromId, toId) is not null;
+
+    /// <summary>True when the reverse conversion is also available (enables the swap button).</summary>
+    public bool CanSwap(string fromId, string toId) => CanConvert(toId, fromId);
+
+    public ConversionRoute? Find(string fromId, string toId)
+    {
+        var from = ResolveFormat(fromId);
+        var to = ResolveFormat(toId);
+        if (from is null || to is null ||
+            string.Equals(from.Id, to.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return _routes.FirstOrDefault(r => r.From.Matches(from) && r.To.Matches(to));
+    }
+
+    /// <summary>Look up a concrete format by id (case-insensitive), or null.</summary>
+    public ConversionFormat? ResolveFormat(string formatId) =>
+        AllFormats.FirstOrDefault(f => string.Equals(f.Id, formatId, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The route shown when visiting /converter with no format chosen.</summary>
+    public ConversionRoute? DefaultRoute => _routes.FirstOrDefault();
+
+    /// <summary>
+    /// Compatibility map for client-side filtering of the dropdowns:
+    /// source id -> list of concrete target ids (families expanded).
+    /// </summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> CompatibilityMap => SourceFormats
+        .ToDictionary(
+            f => f.Id,
+            f => (IReadOnlyList<string>)TargetsFor(f.Id).Select(t => t.Id).OrderBy(x => x).ToList());
+}

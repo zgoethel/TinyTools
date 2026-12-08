@@ -1,0 +1,140 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.Net.Http.Headers;
+using TinyTools.Web.Tools;
+
+namespace TinyTools.Web.Pages.Converter;
+
+public class IndexModel : PageModel
+{
+    private readonly ConversionRegistry _registry;
+    private readonly ConverterSettings _settings;
+    private readonly ILogger<IndexModel> _logger;
+
+    public IndexModel(
+        ConversionRegistry registry,
+        ConverterSettings settings,
+        ILogger<IndexModel> logger)
+    {
+        _registry = registry;
+        _settings = settings;
+        _logger = logger;
+    }
+
+    public ConversionFormat? From { get; private set; }
+
+    public ConversionFormat? To { get; private set; }
+
+    /// <summary>The active conversion (null while the user is still picking a target).</summary>
+    public ConversionRoute? Route => From is not null && To is not null
+        ? _registry.Find(From.Id, To.Id)
+        : null;
+
+    public long MaxUploadBytes => _settings.MaxUploadBytes;
+
+    public ConversionRegistry Registry => _registry;
+
+    /// <summary>Snapshot for the shared two-dropdown header, set whenever the page renders.</summary>
+    public ConverterControls? Controls { get; private set; }
+
+    public IActionResult OnGet(string? from, string? to)
+    {
+        // /converter with nothing chosen: land on the first registered pair.
+        // (Explicit URLs: RedirectToPage would keep the request's ambient
+        // route values and loop for invalid pairs.)
+        if (string.IsNullOrEmpty(from))
+        {
+            var defaultRoute = _registry.DefaultRoute;
+            return defaultRoute is null
+                ? NotFound()
+                : Redirect($"/converter/{defaultRoute.From.Id}/{defaultRoute.To.Id}");
+        }
+
+        // Unknown "from", or one with no conversions at all: start over.
+        var source = _registry.SourceFormats.FirstOrDefault(f =>
+            f.Id.Equals(from, StringComparison.OrdinalIgnoreCase));
+        if (source is null)
+        {
+            return Redirect("/converter");
+        }
+
+        if (string.IsNullOrEmpty(to))
+        {
+            From = source; // "to" deliberately left clear
+            Controls = BuildControls();
+            return Page();
+        }
+
+        // Incompatible (or identical) pair: drop the target instead of erroring.
+        if (!_registry.CanConvert(source.Id, to))
+        {
+            return Redirect($"/converter/{source.Id}");
+        }
+
+        From = source;
+        To = _registry.ResolveFormat(to)!;
+        Controls = BuildControls();
+        return Page();
+    }
+
+    /// <summary>Shared dropdown header data for this page.</summary>
+    private ConverterControls BuildControls() => new(
+        _registry.SourceFormats,
+        From is null ? [] : _registry.TargetsFor(From.Id),
+        From?.Id,
+        To?.Id,
+        From is not null && To is not null && _registry.CanSwap(From.Id, To.Id),
+        _registry.CompatibilityMap,
+        _settings.MaxUploadBytes);
+
+    public async Task<IActionResult> OnPostAsync(string? from, string? to, IFormFile? file)
+    {
+        var fromFormat = _registry.ResolveFormat(from ?? string.Empty);
+        var toFormat = _registry.ResolveFormat(to ?? string.Empty);
+        var route = _registry.Find(from ?? string.Empty, to ?? string.Empty);
+        if (route is null || fromFormat is null || toFormat is null)
+        {
+            return BadRequest(new { error = "That conversion is not supported." });
+        }
+
+        if (file is null || file.Length == 0)
+        {
+            return BadRequest(new { error = "Choose a file to convert first." });
+        }
+
+        if (file.Length > _settings.MaxUploadBytes)
+        {
+            return BadRequest(new
+            {
+                error = $"The file is larger than the " +
+                        $"{_settings.MaxUploadBytes / (1024 * 1024)} MB upload limit."
+            });
+        }
+
+        if (!fromFormat.MatchesFile(file.FileName))
+        {
+            return BadRequest(new { error = $"Upload a {fromFormat.Extension} file for this conversion." });
+        }
+
+        try
+        {
+            await using var input = file.OpenReadStream();
+            var output = await route.Converter.ConvertAsync(
+                input,
+                new ConversionContext(fromFormat, toFormat),
+                HttpContext.RequestAborted);
+
+            var downloadName = Path.GetFileNameWithoutExtension(file.FileName) + toFormat.Extension;
+            Response.Headers.ContentDisposition = new ContentDispositionHeaderValue("attachment")
+            {
+                FileNameStar = downloadName,
+            }.ToString();
+            return File(output, toFormat.ContentType);
+        }
+        catch (ConversionException ex)
+        {
+            _logger.LogWarning(ex, "Conversion {From}->{To} failed", from, to);
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+}

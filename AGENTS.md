@@ -8,13 +8,33 @@ touching the project. See README.md for user-facing setup.
 - `TinyTools.slnx` — solution in the new .NET 10 XML solution format (not `.sln`).
 - `TinyTools.Web/` — ASP.NET Core Razor Pages app. All tools are pages under
   `TinyTools.Web/Pages/` (one page + page-model class per tool); shared layout
-  in `Pages/Shared/_Layout.cshtml`. Tool conversion logic lives in plain C#
-  classes (create `Tools/` as the first converter lands) so it is unit-testable
-  without MVC.
+  in `Pages/Shared/_Layout.cshtml`.
+- `TinyTools.Web/Tools/` — converter core, all plain C# (no MVC references):
+  `ConversionRegistry` is the centralized from→to mapping (it drives both the
+  `/converter` dropdowns and the POST handlers); route endpoints are either a
+  concrete `ConversionFormat` or a `ConversionFamily` of interchangeable
+  formats (raster⇄raster is ONE family route instead of N×N pair routes);
+  converters receive a `ConversionContext(From, To)` so one handler knows the
+  concrete pair. `IConverter` implementations live in `Tools/Converters/`
+  (`RasterToolkit` is the shared Magick.NET decode/encode plumbing, with the
+  pixel-budget guard); `LibreOfficeRunner` shells out to headless `soffice`
+  for DOCX→PDF and `PotraceRunner` shells out to `potrace` for raster→SVG;
+  `ConverterSettings` binds the `Converter` section of appsettings.
+- `TinyTools.Web/Pages/Converter/` — one dynamic page, route
+  `{from?}/{to?}`; its shared header (two dropdowns + swap button) is
+  `Pages/Shared/_ConverterLayout.cshtml` + `_ConverterControls.cshtml` (the
+  layout reads the page model's `Controls` snapshot), with client behaviour in
+  `wwwroot/js/converter.js` (reads the `#converterData` JSON block).
+- Converters apply back-pressure with static `SemaphoreSlim(1,1)` gates (one
+  conversion per handler at a time): PDF→DOCX keeps upload buffer + parsed PDF
+  + output DOCX in memory, and DOCX→PDF caps concurrent soffice instances.
 - `TinyTools.Tests/` — xUnit test suite, project-references `TinyTools.Web`.
-  Add one test class per tool/converter.
+  Add one test class per tool/converter. PDF fixtures are generated via
+  LibreOffice (`TestFiles.BuildPdfAsync`); LibreOffice-dependent tests return
+  early when it is not installed.
 - `Dockerfile` + `docker-compose.yml` — multi-stage image (sdk:10.0 →
-  aspnet:10.0); compose serves the app on host port 8080.
+  aspnet:10.0, runtime stage installs headless LibreOffice); compose serves
+  the app on host port 8080.
 
 ## Working rules for agents
 
@@ -58,26 +78,87 @@ touching the project. See README.md for user-facing setup.
   and `app.UseHttpsRedirection()` was deliberately removed — a redirect would
   target an unmapped 443 in Docker. Local HTTPS dev relies on the Kestrel
   `https` launch profile (dev cert).
+- **potrace** (raster→SVG) is NOT packaged by Homebrew here (no Homebrew at
+  all): 1.16 was built from source and installed at `~/.local/bin/potrace`
+  (which `PotraceRunner` probes). To rebuild: download
+  https://potrace.sourceforge.net/dist/potrace-1.16.tar.gz, then
+  `./configure && make` and copy `src/potrace` to `~/.local/bin/potrace`.
+  potrace is GPL: keep it a subprocess (never link a GPL port like
+  BitmapToVector into this MIT app). It accepts PBM/PGM/PPM/BMP only —
+  `RasterToSvgConverter` thresholds to a P4 PBM in C# first.
+- **Never adopt SixLabors.ImageSharp ≥3.2/4.x**: since 4.0.0 (backported to
+  3.2.0) its MSBuild targets hard-fail Release builds without a registered
+  license key even for open-source projects; the Docker publish build breaks.
+  Magick.NET-Q16-AnyCPU (Apache-2.0, bundled natives incl. osx-arm64 and
+  linux-arm64) covers the full raster matrix instead. SkiaSharp alone encodes
+  only PNG/JPEG/WebP (no GIF/BMP/TIFF at all in 3.x/4.x).
+- **LibreOffice** is installed on this Mac at
+  `/Applications/LibreOffice.app/Contents/MacOS/soffice` (no `soffice` symlink
+  on PATH; `LibreOfficeRunner` probes that app path plus standard Linux
+  locations). It must be quoted exactly for manual runs and always given its
+  own `-env:UserInstallation` profile — two `soffice` runs sharing a profile
+  race and one exits 1 with no output.
+- The `aspnet:10.0` Docker base is **Ubuntu 24.04 (noble)**, not Debian: use
+  noble package names (`libreoffice-writer-nogui`, `fonts-liberation2`).
+- **Docker publish must be RID-restored AND RID-published.** Magick.NET and
+  SkiaSharp pick their natives via RID-conditional NuGet groups, so a plain
+  `dotnet restore` leaves no `net10.0/linux-<arch>` target in the assets file
+  and `dotnet publish -r linux-<arch> --no-restore` fails NETSDK1047; the
+  Dockerfile restores with the same `-r`. Keep both RIDs identical, and keep
+  the `-r` pin or AnyCPU copies ~300 MB of every RID's ImageMagick in.
+- Exactly-`MaxUploadBytes` uploads would be rejected because multipart framing
+  adds bytes on top of the file; `Program.cs` therefore raises Kestrel's and
+  `FormOptions` limits by 64 KiB headroom and the page model enforces the
+  exact cap. Large uploads spool to temp files — budget ~2.5× the upload size
+  of free temp disk.
+- PdfPig drags in `System.Security.Cryptography.Pkcs`; an explicit 11.0.0
+  PackageReference in TinyTools.Web silences the NU1902/NU1903 advisories on
+  the transitive 8.0.1.
+- `PdfSharp` ≥ 6.5 is AGPL + runtime license checks (only ≤6.2 is MIT); tests
+  avoid it entirely by generating PDF fixtures with LibreOffice.
 
 ## Hard invariants (tests enforce some; think before breaking the rest)
 
 - Target framework is `net10.0` everywhere (Web + Tests); bump deliberately and
   update the Docker base images (`mcr.microsoft.com/dotnet/{sdk,aspnet}:10.0`)
   in the same change.
-- Conversion/tool logic stays in plain C# classes, not in page-model methods,
-  and gets unit tests in `TinyTools.Tests/`. Page models are thin adapters.
+- Conversion/tool logic stays in plain C# classes under `TinyTools.Web/Tools/`,
+  not in page-model methods, and gets unit tests in `TinyTools.Tests/`. Page
+  models are thin adapters.
+- `ConversionRegistry` is the single source of truth for what can convert to
+  what: adding a tool means a new `IConverter` + one `ConversionRoute` in
+  `Program.cs` (against concrete formats or a `ConversionFamily`) — the
+  `/converter` dropdowns, swap button and home page cards all derive from it.
+  Never hardcode format lists in pages or JS.
+- Image conversions must go through the pixel-budget check (`Converter:
+  ImageMaxPixels`) before decoding; decoder pixel buffers are native
+  allocations invisible to the GC, so a 1 GB upload can otherwise OOM the box.
 - Each tool is a Razor page under `TinyTools.Web/Pages/` linked from the home
   page once it exists.
+- Server request-size limits (`Kestrel.MaxRequestBodySize`,
+  `FormOptions.MultipartBodyLengthLimit`) must keep reading from
+  `ConverterSettings.MaxUploadBytes` **plus** the 64 KiB multipart headroom;
+  per-file enforcement stays in the page model.
 - The app must not re-enable `app.UseHttpsRedirection()` without also mapping
   an HTTPS port in `docker-compose.yml`.
 
 ## Known gaps (be honest about these in any work)
 
-- Test suite is a single placeholder smoke test until real tools land.
+- PDF→DOCX is best-effort text only: no images, tables, two-column layout or
+  OCR; scanned PDFs are rejected with a clear error.
+- raster→SVG is monochrome vectorization (potrace): color, gradients and
+  photo detail are lost; black-on-white artwork gives the best traces.
+- SVG→raster renders `<text>` only for fonts installed on the host (the
+  container has Liberation via the LibreOffice font packages); animated GIFs
+  flatten onto a white canvas when converting to non-GIF targets.
+- DOCX→PDF needs LibreOffice on the host (installed in the Docker image and on
+  this Mac); without it the conversion fails with an actionable message.
 - No HTTPS/TLS story inside the container; termination (if any) is an upstream
   deployment concern.
 - LICENSE still contains the `[Year]` placeholder from the MIT template —
   needs the owner's decision.
+- The upload pipeline buffers to temp disk (multipart spool + LibreOffice
+  work dir): a 1 GB upload transiently needs ~2.5 GB of free temp space.
 
 ## Getting starteds
 

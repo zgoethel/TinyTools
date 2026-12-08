@@ -43,4 +43,66 @@ docker compose up --build       # serves http://localhost:8080
 ```
 
 The image is multi-stage (`sdk:10.0` build → `aspnet:10.0` runtime); the
-compose file builds it from the repo root.
+compose file builds it from the repo root. The runtime image installs headless
+LibreOffice (plus metric-compatible fonts) so DOCX→PDF works in the container,
+and `potrace` for raster→SVG.
+
+## Converters
+
+Available conversions (home page lists them; all live under `/converter/{from}/{to}`):
+
+| Conversion | Powered by | Notes |
+|---|---|---|
+| DOCX → PDF | headless LibreOffice | requires LibreOffice on the host (macOS: `brew install --cask libreoffice`); the app auto-probes `/Applications/LibreOffice.app/...`, PATH and standard Linux locations |
+| PDF → DOCX | PdfPig + Open XML (in-process) | best-effort: re-extracts text into paragraphs; images, tables, multi-column layouts and scanned (OCR) PDFs are not preserved/supported |
+| raster → raster (PNG, JPEG, WebP, GIF, BMP, TIFF) | Magick.NET (in-process) | one route covers every member pair; animated GIFs stay animated when the target is GIF (otherwise all frames flatten onto white); transparent sources are composited onto white for JPEG/BMP/TIFF |
+| SVG → raster | Svg.Skia (in-process) | huge viewports are scaled down to `ImageMaxPixels` instead of rejected; SVG `<text>` only renders with fonts installed on the host |
+| raster → SVG | potrace subprocess | monochrome vectorization: dark pixels are the foreground; black-on-white artwork traces best; color/photo detail is lost. Needs `potrace` on the host (Ubuntu: `apt-get install potrace`, macOS: `brew install potrace`) |
+
+The UI at `/converter/**` has a shared header with a "from" dropdown (only
+formats that actually convert to something) and a "to" dropdown filtered to the
+compatible targets; a swap button appears when the reverse conversion exists.
+The body is a drag-and-drop file picker; converted results are offered as a
+download named after the input file.
+
+### Converter settings (`appsettings.json`)
+
+```json
+"Converter": {
+  "MaxUploadBytes": 1073741824,
+  "LibreOfficePath": "",
+  "LibreOfficeTimeoutSeconds": 120,
+  "PotracePath": "",
+  "PotraceTimeoutSeconds": 120,
+  "ImageMaxPixels": 50000000
+}
+```
+
+- `MaxUploadBytes` — upload cap for converter pages (default 1 GB); it also
+  raises Kestrel's and the form binder's request-size limits.
+- `LibreOfficePath` — optional explicit path to the `soffice` executable;
+  empty means probe the well-known locations.
+- `LibreOfficeTimeoutSeconds` — per-conversion timeout for the LibreOffice
+  subprocess.
+- `PotracePath` — optional explicit path to the `potrace` executable; empty
+  means probe the well-known locations (incl. `~/.local/bin/potrace`).
+- `PotraceTimeoutSeconds` — per-trace timeout for the potrace subprocess.
+- `ImageMaxPixels` — decompression-bomb guard for image conversions: the max
+  total pixels (all frames counted) an upload may expand to (default 50 MP).
+  SVG→raster scales huge viewports down to this budget instead of failing.
+
+## Image resize (`/resize`)
+
+A separate tool at `/resize` resizes any raster image format ImageMagick can
+read. Output format is selectable among PNG, JPEG, WebP, GIF, BMP, TIFF and
+ICO (defaults to the source format, falling back to PNG when that cannot be
+written back). Three modes:
+
+- **Dimensions** — set a target width and/or height; an *aspect-ratio lock*
+  checkbox fits the image inside the box instead of stretching it.
+- **Percent** — scale by a percentage (enlargement allowed, up to the
+  `ImageMaxPixels` budget).
+- **Target file size** — enter a size in KB/MB; the tool searches quality
+  (JPEG/WebP) and then scale until the output fits, always re-encoding and
+  stripping metadata. Animated GIFs keep their frames; ICO output is capped
+  at 256x256.

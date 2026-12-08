@@ -1,0 +1,207 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Abstractions;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Logging.Abstractions;
+using TinyTools.Web.Pages.Converter;
+using TinyTools.Web.Tools;
+using TinyTools.Web.Tools.Converters;
+
+namespace TinyTools.Tests;
+
+/// <summary>
+/// Covers the /converter page model: route normalization (redirect rules that
+/// keep the dropdown contract) and upload validation.
+/// </summary>
+public class ConverterPageModelTests
+{
+    private sealed record FakeFile(string FileName, byte[] Bytes) : IFormFile
+    {
+        public string ContentType => "application/octet-stream";
+        public string ContentDisposition => string.Empty;
+        public IHeaderDictionary Headers { get; } = new HeaderDictionary();
+        public long Length => Bytes.Length;
+        public string Name => "file";
+
+        public void CopyTo(Stream target) => OpenReadStream().CopyTo(target);
+
+        public Task CopyToAsync(Stream target, CancellationToken cancellation = default) =>
+            OpenReadStream().CopyToAsync(target, cancellation);
+
+        public Stream OpenReadStream() => new MemoryStream(Bytes);
+    }
+
+    private static IndexModel CreateModel(ConverterSettings? settings = null)
+    {
+        var converterSettings = settings ?? new ConverterSettings();
+        var registry = new ConversionRegistry([
+            new ConversionRoute(
+                Formats.Docx, Formats.Pdf,
+                new DocxToPdfConverter(new LibreOfficeRunner(converterSettings))),
+            new ConversionRoute(Formats.Pdf, Formats.Docx, new PdfToDocxConverter()),
+            new ConversionRoute(
+                Formats.RasterImages, Formats.RasterImages, new ImageTranscodeConverter(converterSettings)),
+            new ConversionRoute(Formats.Svg, Formats.RasterImages, new SvgToRasterConverter(converterSettings)),
+            new ConversionRoute(
+                Formats.RasterImages, Formats.Svg,
+                new RasterToSvgConverter(new PotraceRunner(converterSettings), converterSettings)),
+        ]);
+
+        var model = new IndexModel(registry, converterSettings, NullLogger<IndexModel>.Instance)
+        {
+            PageContext = new PageContext(
+                new ActionContext(new DefaultHttpContext(), new RouteData(), new ActionDescriptor())),
+        };
+        return model;
+    }
+
+    [Fact]
+    public void GetWithoutFormatsLandsOnDefaultPair()
+    {
+        var result = CreateModel().OnGet(null, null);
+
+        Assert.Equal("/converter/docx/pdf", Assert.IsType<RedirectResult>(result).Url);
+    }
+
+    [Fact]
+    public void GetWithUnknownFromRestartsAtRoot()
+    {
+        var result = CreateModel().OnGet("zip", "pdf");
+
+        Assert.Equal("/converter", Assert.IsType<RedirectResult>(result).Url);
+    }
+
+    [Fact]
+    public void GetWithToEqualToFromClearsTarget()
+    {
+        var result = CreateModel().OnGet("docx", "docx");
+
+        Assert.Equal("/converter/docx", Assert.IsType<RedirectResult>(result).Url);
+    }
+
+    [Fact]
+    public void GetWithoutTargetRendersWithTargetCleared()
+    {
+        var model = CreateModel();
+
+        var result = model.OnGet("docx", null);
+        Assert.Equal("PageResult", result.GetType().Name);
+        Assert.NotNull(model.Controls);
+        Assert.Equal(Formats.Docx.Id, model.From!.Id);
+        Assert.Null(model.To);
+        Assert.Null(model.Route);
+    }
+
+    [Fact]
+    public void GetWithValidPairRendersActiveRoute()
+    {
+        var model = CreateModel();
+
+        var result = model.OnGet("pdf", "docx");
+        Assert.Equal("PageResult", result.GetType().Name);
+        Assert.NotNull(model.Controls);
+        Assert.NotNull(model.Route);
+        Assert.Equal("pdf", model.From!.Id);
+        Assert.Equal("docx", model.To!.Id);
+    }
+
+    [Fact]
+    public void GetWithImagePairRendersFamilyRoute()
+    {
+        var model = CreateModel();
+
+        var result = model.OnGet("png", "jpg");
+        Assert.Equal("PageResult", result.GetType().Name);
+        Assert.NotNull(model.Route);
+        Assert.True(model.Controls!.CanSwap); // jpg -> png exists too
+    }
+
+    [Fact]
+    public void GetWithCrossDomainPairIsRejected()
+    {
+        // docx -> png has no route at all.
+        var result = CreateModel().OnGet("docx", "png");
+
+        Assert.Equal("/converter/docx", Assert.IsType<RedirectResult>(result).Url);
+    }
+
+    [Fact]
+    public void PostWithUnknownPairIsRejected()
+    {
+        var result = CreateModel().OnPostAsync("zip", "pdf", null).Result;
+
+        Assert.Equal(400, Assert.IsType<BadRequestObjectResult>(result).StatusCode);
+    }
+
+    [Fact]
+    public void PostWithoutFileIsRejected()
+    {
+        var result = CreateModel().OnPostAsync("pdf", "docx", null).Result;
+
+        Assert.Equal(400, Assert.IsType<BadRequestObjectResult>(result).StatusCode);
+    }
+
+    [Fact]
+    public void PostOverUploadCapIsRejected()
+    {
+        var model = CreateModel(new ConverterSettings { MaxUploadBytes = 10 });
+        var file = new FakeFile("big.pdf", new byte[11]);
+
+        var result = model.OnPostAsync("pdf", "docx", file).Result;
+
+        Assert.Equal(400, Assert.IsType<BadRequestObjectResult>(result).StatusCode);
+    }
+
+    [Fact]
+    public void PostWithWrongExtensionIsRejected()
+    {
+        var file = new FakeFile("notes.docx", TestFiles.BuildDocx("wrong slot"));
+
+        var result = CreateModel().OnPostAsync("pdf", "docx", file).Result;
+
+        Assert.Equal(400, Assert.IsType<BadRequestObjectResult>(result).StatusCode);
+    }
+
+    [Fact]
+    public async Task PostWithValidPdfReturnsDocxFile()
+    {
+        if (!TestFiles.LibreOfficeAvailable)
+        {
+            return; // PDF fixture generation depends on LibreOffice.
+        }
+
+        var pdf = await TestFiles.BuildPdfAsync("Page model upload smoke test.");
+        var file = new FakeFile("report.pdf", pdf);
+        var model = CreateModel();
+
+        var result = Assert.IsType<FileStreamResult>(await model.OnPostAsync("pdf", "docx", file));
+
+        Assert.Equal(Formats.Docx.ContentType, result.ContentType);
+        Assert.Contains("report.docx", model.Response.Headers.ContentDisposition.ToString());
+    }
+
+    [Fact]
+    public async Task PostWithValidPngReturnsJpeg()
+    {
+        var file = new FakeFile("pic.png", TestFiles.BuildRasterImage("png"));
+        var model = CreateModel();
+
+        var result = Assert.IsType<FileStreamResult>(await model.OnPostAsync("png", "jpg", file));
+
+        Assert.Equal(Formats.Jpeg.ContentType, result.ContentType);
+        Assert.Contains("pic.jpg", model.Response.Headers.ContentDisposition.ToString());
+    }
+
+    [Fact]
+    public async Task PostAcceptsExtensionAliases()
+    {
+        // photo.jpeg must be accepted for the "jpg" source (alias extension).
+        var file = new FakeFile("photo.jpeg", TestFiles.BuildRasterImage("jpg"));
+        var model = CreateModel();
+
+        var result = Assert.IsType<FileStreamResult>(await model.OnPostAsync("jpg", "png", file));
+
+        Assert.Equal(Formats.Png.ContentType, result.ContentType);
+    }
+}

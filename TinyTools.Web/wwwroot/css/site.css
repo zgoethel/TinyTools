@@ -29,3 +29,25 @@ body {
 .form-floating > .form-control-plaintext:focus::placeholder, .form-floating > .form-control:focus::placeholder {
   text-align: start;
 }
+/* Converter pages: dropzone file picker */
+.dropzone {
+  border: 2px dashed var(--bs-secondary-color);
+  border-radius: 0.5rem;
+  padding: 2.5rem 1rem;
+  text-align: center;
+  cursor: pointer;
+  background-color: var(--bs-tertiary-bg);
+  transition: border-color 0.15s ease-in-out, background-color 0.15s ease-in-out;
+}
+
+.dropzone:hover,
+.dropzone:focus,
+.dropzone--hover {
+  border-color: #258cfb;
+  background-color: rgba(37, 140, 251, 0.06);
+}
+
+.dropzone .file-summary {
+  font-weight: 600;
+  margin-bottom: 0;
+}

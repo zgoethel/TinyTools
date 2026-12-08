@@ -1,0 +1,44 @@
+@model TinyTools.Web.Pages.Converter.ConverterControls
+@using System.Text.Json
+
+<div class="converter-controls card bg-light border mb-4">
+    <div class="card-body">
+        <div class="row g-3 align-items-end">
+            <div class="col-sm">
+                <label class="form-label" for="fromSelect">Convert from</label>
+                <select class="form-select" id="fromSelect">
+                    @foreach (var format in Model.Sources)
+                    {
+                        <option value="@format.Id" selected="@(format.Id == Model.From)">@format.DisplayName</option>
+                    }
+                </select>
+            </div>
+            <div class="col-auto text-center">
+                <button type="button" class="btn btn-outline-secondary" id="swapBtn"
+                        title="Swap source and target"
+                        style="@(Model.CanSwap ? null : "display:none")">&#8646;</button>
+            </div>
+            <div class="col-sm">
+                <label class="form-label" for="toSelect">Convert to</label>
+                <select class="form-select" id="toSelect">
+                    <option value="">Select a target&hellip;</option>
+                    @foreach (var format in Model.Targets)
+                    {
+                        <option value="@format.Id" selected="@(format.Id == Model.To)">@format.DisplayName</option>
+                    }
+                </select>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script type="application/json" id="converterData">
+@Html.Raw(JsonSerializer.Serialize(new
+{
+    compat = Model.Compat,
+    root = ViewContext.HttpContext.Request.PathBase.ToString().TrimEnd('/') + "/converter",
+    from = Model.From,
+    to = Model.To,
+    maxBytes = Model.MaxUploadBytes,
+}))
+</script>

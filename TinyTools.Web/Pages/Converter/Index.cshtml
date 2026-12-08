@@ -1,0 +1,42 @@
+@page "{from?}/{to?}"
+@model TinyTools.Web.Pages.Converter.IndexModel
+@{
+    Layout = "_ConverterLayout";
+    ViewData["Title"] = Model.Route is null
+        ? "File converter"
+        : $"Convert {Model.From!.DisplayName} to {Model.To!.DisplayName}";
+}
+
+<h1 class="h3 mb-3">
+    Convert @(Model.From?.DisplayName ?? "a file") @(Model.To is null ? "" : "to " + Model.To.DisplayName)
+</h1>
+
+@if (Model.Route is null)
+{
+    <p class="text-muted">Choose a target format above to continue.</p>
+}
+else
+{
+    <form id="convertForm" method="post" enctype="multipart/form-data"
+          asp-page="/Converter/Index" asp-route-from="@Model.From!.Id" asp-route-to="@Model.To!.Id">
+        <div id="dropzone" class="dropzone" tabindex="0" role="button"
+             aria-label="Drop a file here or press Enter to browse">
+            <input type="file" id="fileInput" name="file" accept="@string.Join(",", Model.From!.AcceptExtensions)" hidden />
+            <p class="mb-1"><strong>Drop @(Model.From.DisplayName) files here</strong> or click to browse</p>
+            <p class="text-muted small mb-0">Maximum file size: @(Model.MaxUploadBytes / 1024 / 1024) MB</p>
+            <p id="fileSummary" class="file-summary d-none"></p>
+        </div>
+        <div class="d-grid gap-2 mt-3">
+            <button type="submit" id="convertBtn" class="btn btn-primary" disabled>
+                Convert to @(Model.To!.DisplayName)
+            </button>
+        </div>
+    </form>
+
+    <div id="convertError" class="alert alert-danger mt-3 d-none" role="alert"></div>
+    <div id="convertSuccess" class="alert alert-success mt-3 d-none" role="alert"></div>
+
+    <p class="text-muted small mt-3">
+        Conversion runs on the server; your file is processed and the result offered as a download.
+    </p>
+}
