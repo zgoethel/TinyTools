@@ -36,12 +36,16 @@ touching the project. See README.md for user-facing setup.
 
 ## Environment quirks (all observed, not hypothetical)
 
-- **`dotnet` is not on the PATH** on this macOS dev machine; the SDK lives at
-  `/usr/local/share/dotnet/dotnet` (10.0.404). Invoke it by full path or have
-  the user add it to their PATH.
-- **No container runtime** (Docker/Podman/Colima) is installed locally, so
-  `Dockerfile`/`docker-compose.yml` cannot be smoke-tested on this machine —
-  verify those changes in the deployment environment.
+- **`dotnet` PATH setup:** the SDK is installed at the default macOS location
+  (`/usr/local/share/dotnet`) but has no `/usr/local/bin` symlink (installed via
+  script, not the official `.pkg`). `~/.zprofile` exports `DOTNET_ROOT` and adds
+  the SDK dir to `PATH` (same pattern Docker Desktop used for its CLI). This
+  applies to **login shells** (Terminal windows); non-login/automation shells
+  won't source `~/.zprofile` — fall back to `/usr/local/share/dotnet/dotnet` or
+  run via `zsh -lic '...'`. Docker CLI lives at `~/.docker/bin` the same way.
+- **Docker Desktop** is installed (CLI at `~/.docker/bin`, on login-shell PATH;
+  daemon verified running). Automation shells may need the full
+  `~/.docker/bin/docker` path.
 - `dotnet new sln` on SDK 10 creates **`TinyTools.slnx`**, not `.sln`. CLI
   commands must reference the `.slnx` name.
 - `dotnet sln <file> add` works with paths, but `dotnet add reference` needs to
@@ -65,8 +69,6 @@ touching the project. See README.md for user-facing setup.
 
 ## Known gaps (be honest about these in any work)
 
-- Docker artifacts are unverified: no container runtime on the dev machine, so
-  the image build has never been executed here.
 - Test suite is a single placeholder smoke test until real tools land.
 - No HTTPS/TLS story inside the container; termination (if any) is an upstream
   deployment concern.
@@ -75,14 +77,14 @@ touching the project. See README.md for user-facing setup.
 
 ## Getting starteds
 
-Common commands (see README.md for full details; `dotnet` may need its full
-path on this machine — see quirks):
+Common commands (see README.md for full details; in shells that don't source
+`~/.zprofile`, use the full `/usr/local/share/dotnet/dotnet` path — see quirks):
 
 ```bash
-/usr/local/share/dotnet/dotnet build TinyTools.slnx
-/usr/local/share/dotnet/dotnet run --project TinyTools.Web          # http://localhost:5049
-/usr/local/share/dotnet/dotnet test TinyTools.slnx
-docker compose up --build    # only on machines with a container runtime
+dotnet build TinyTools.slnx
+dotnet run --project TinyTools.Web          # http://localhost:5049
+dotnet test TinyTools.slnx
+docker compose up --build                   # http://localhost:8080
 ```
 
 ## Testing
@@ -90,7 +92,7 @@ docker compose up --build    # only on machines with a container runtime
 Single xUnit project; run the whole suite with:
 
 ```bash
-/usr/local/share/dotnet/dotnet test TinyTools.slnx
+dotnet test TinyTools.slnx
 ```
 
 Filter a single class/test with `--filter "FullyQualifiedName~SmokeTests"`.
