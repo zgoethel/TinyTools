@@ -1,0 +1,13 @@
+bin/
+obj/
+.git/
+.gitignore
+*.md
+Dockerfile
+docker-compose.yml
+.dockerignore
+TinyTools.Web/bin/
+TinyTools.Web/obj/
+TinyTools.Web/Properties/launchSettings.json
+TinyTools.Tests/bin/
+TinyTools.Tests/obj/

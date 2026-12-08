@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="TinyTools.Tests/TinyTools.Tests.csproj" />
+  <Project Path="TinyTools.Web/TinyTools.Web.csproj" />
+</Solution>
