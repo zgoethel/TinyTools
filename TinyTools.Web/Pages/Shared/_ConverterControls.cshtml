@@ -7,6 +7,13 @@
             <div class="col-sm">
                 <label class="form-label" for="fromSelect">Convert from</label>
                 <select class="form-select" id="fromSelect">
+                    @if (Model.From is null)
+                    {
+                        <!-- Landing page: no source chosen yet, so render an
+                             explicit placeholder instead of letting the browser
+                             default-select the first format. -->
+                        <option value="" selected>Select a source&hellip;</option>
+                    }
                     @foreach (var format in Model.Sources)
                     {
                         <option value="@format.Id" selected="@(format.Id == Model.From)">@format.DisplayName</option>
@@ -37,8 +44,8 @@
 {
     compat = Model.Compat,
     root = ViewContext.HttpContext.Request.PathBase.ToString().TrimEnd('/') + "/converter",
-    from = Model.From,
-    to = Model.To,
+    names = Model.Names,
+    exts = Model.Extensions,
     maxBytes = Model.MaxUploadBytes,
 }))
 </script>

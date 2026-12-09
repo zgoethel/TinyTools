@@ -61,11 +61,33 @@ public class ConverterPageModelTests
     }
 
     [Fact]
-    public void GetWithoutFormatsLandsOnDefaultPair()
+    public void GetWithoutFormatsRendersUniversalLandingPage()
     {
-        var result = CreateModel().OnGet(null, null);
+        var model = CreateModel();
 
-        Assert.Equal("/converter/docx/pdf", Assert.IsType<RedirectResult>(result).Url);
+        var result = model.OnGet(null, null);
+
+        Assert.Equal("PageResult", result.GetType().Name);
+        Assert.Null(model.From);
+        Assert.Null(model.Route);
+        Assert.NotNull(model.Controls);
+        // Client-side detection data: extension → source id, and id → display
+        // name for rebuilding the "to" dropdown without a page load.
+        Assert.Equal(Formats.Docx.Id, model.Controls.Extensions[".docx"]);
+        Assert.Equal(Formats.Jpeg.Id, model.Controls.Extensions[".jpeg"]);
+        Assert.Equal(Formats.Jpeg.DisplayName, model.Controls.Names[Formats.Jpeg.Id]);
+    }
+
+    [Fact]
+    public void UniversalAcceptCoversEverySourceExtension()
+    {
+        var model = CreateModel();
+        model.OnGet(null, null);
+
+        Assert.Contains(".png", model.AllSourceExtensions);
+        Assert.Contains(".jpeg", model.AllSourceExtensions);
+        Assert.Contains(".md", model.AllSourceExtensions); // txt alias
+        Assert.DoesNotContain(".ico", model.AllSourceExtensions); // ICO is write-only, never a source
     }
 
     [Fact]
@@ -134,6 +156,17 @@ public class ConverterPageModelTests
     public void PostWithUnknownPairIsRejected()
     {
         var result = CreateModel().OnPostAsync("zip", "pdf", null).Result;
+
+        Assert.Equal(400, Assert.IsType<BadRequestObjectResult>(result).StatusCode);
+    }
+
+    [Fact]
+    public void PostWithoutFormatsIsRejected()
+    {
+        // Landing/from-only pages render the same form, but its action is
+        // only rewritten by JS once both formats are chosen; a formatless
+        // POST (e.g. stale no-JS submit) must not reach a converter.
+        var result = CreateModel().OnPostAsync(null, null, null).Result;
 
         Assert.Equal(400, Assert.IsType<BadRequestObjectResult>(result).StatusCode);
     }

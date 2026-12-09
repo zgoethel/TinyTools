@@ -32,26 +32,27 @@ public class IndexModel : PageModel
 
     public long MaxUploadBytes => _settings.MaxUploadBytes;
 
-    public ConversionRegistry Registry => _registry;
+    /// <summary>
+    /// accept= list for the universal file input every /converter page uses:
+    /// every extension any source format accepts.
+    /// </summary>
+    public string AllSourceExtensions => string.Join(",", _registry.SourceFormats
+        .SelectMany(f => f.AcceptExtensions)
+        .Distinct(StringComparer.OrdinalIgnoreCase));
 
     /// <summary>Snapshot for the shared two-dropdown header, set whenever the page renders.</summary>
     public ConverterControls? Controls { get; private set; }
 
     public IActionResult OnGet(string? from, string? to)
     {
-        // /converter with nothing chosen: land on the first registered pair.
-        // (Explicit URLs: RedirectToPage would keep the request's ambient
-        // route values and loop for invalid pairs.)
+        // /converter with nothing chosen: universal landing page. The browser
+        // detects the source format from a dropped file's name (the registry's
+        // extension index ships in the page data) and builds the conversion
+        // form client-side; no redirect to a default pair anymore.
         if (string.IsNullOrEmpty(from))
         {
-            var defaultRoute = _registry.DefaultRoute;
-            if (defaultRoute is null)
-            {
-                return NotFound();
-            }
-
-            var (fromFormat, toFormat) = defaultRoute.RepresentativePair();
-            return Redirect($"/converter/{fromFormat.Id}/{toFormat.Id}");
+            Controls = BuildControls();
+            return Page();
         }
 
         // Unknown "from", or one with no conversions at all: start over.
@@ -89,6 +90,8 @@ public class IndexModel : PageModel
         To?.Id,
         From is not null && To is not null && _registry.CanSwap(From.Id, To.Id),
         _registry.CompatibilityMap,
+        _registry.AllFormats.ToDictionary(f => f.Id, f => f.DisplayName, StringComparer.OrdinalIgnoreCase),
+        _registry.ExtensionIndex,
         _settings.MaxUploadBytes);
 
     public async Task<IActionResult> OnPostAsync(string? from, string? to, IFormFile? file)

@@ -120,8 +120,29 @@ public sealed class ConversionRegistry
     public ConversionFormat? ResolveFormat(string formatId) =>
         AllFormats.FirstOrDefault(f => string.Equals(f.Id, formatId, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>The route shown when visiting /converter with no format chosen.</summary>
-    public ConversionRoute? DefaultRoute => _routes.FirstOrDefault();
+    /// <summary>
+    /// Extension (with leading dot) → source format id, for detecting the
+    /// "from" format client-side from a dropped file's name. Only source
+    /// formats appear (a target-only format cannot be detected); keys are
+    /// stored lowercase because the JS copy of this map is a plain object
+    /// with case-sensitive lookup. On a (currently nonexistent) collision the
+    /// first source in display-name order wins.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> ExtensionIndex
+    {
+        get
+        {
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var format in SourceFormats)
+            {
+                foreach (var ext in format.AcceptExtensions)
+                {
+                    map.TryAdd(ext.ToLowerInvariant(), format.Id);
+                }
+            }
+            return map;
+        }
+    }
 
     /// <summary>
     /// Compatibility map for client-side filtering of the dropdowns:

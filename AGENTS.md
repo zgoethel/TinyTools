@@ -19,8 +19,14 @@ touching the project. See README.md for user-facing setup.
   each instead of N×N pair routes); converters receive a
   `ConversionContext(From, To)` so one handler knows the concrete pair, and
   `ConversionRoute.RepresentativePair()` expands a family route to the
-  concrete pair used by the `/converter` landing redirect and home-page card
-  links. `IConverter` implementations live in `Tools/Converters/`:
+  concrete pair used by the home-page card links.
+  `ConversionRegistry.ExtensionIndex` maps every source-format extension
+  (aliases included) to its format id — the client-side detection data for
+  `/converter` pages. Format extensions are lowercase and
+  dot-prefixed by convention; home-page tile descriptions render them
+  directly (".pdf → .docx", families as ".docx/.doc/… → .pdf").
+  `IConverter` implementations live in
+  `Tools/Converters/`:
   `RasterToolkit` is the shared Magick.NET decode/encode plumbing (with the
   pixel-budget guard), `DocumentTranscodeConverter` handles every
   doc/docx/odt/rtf/txt pair plus →PDF via `LibreOfficeRunner` (headless
@@ -37,6 +43,22 @@ touching the project. See README.md for user-facing setup.
   `Pages/Shared/_ConverterLayout.cshtml` + `_ConverterControls.cshtml` (the
   layout reads the page model's `Controls` snapshot), with client behaviour in
   `wwwroot/js/converter.js` (reads the `#converterData` JSON block).
+  Every page state — landing (`/converter`, no `from`), from-only, and routed
+  pairs — renders the SAME universal dropzone/form: dropping a file detects
+  the source format from its extension via `exts` in the JSON block,
+  rebuilds the `to` dropdown from `compat`/`names`, and re-aims the form at
+  `/converter/{from}/{to}` — no navigation, no re-upload; a chosen `to` only
+  survives when it is still a valid target for the new `from`. Dropdown
+  changes and swap are client-side too; the routed URL (home tiles link to
+  representative pairs) is the initial pre-fill only and is never rewritten
+  in the address bar. The tag-helper-rendered action seeds the initial
+  submit URL until JS rewrites it, and the FormTagHelper injects the
+  antiforgery token; the submit button ships server-side disabled, so
+  conversion requires JS (as before this feature). Quirk: the form must keep
+  `asp-page="/Converter/Index"`
+  so the FormTagHelper injects the antiforgery token — a plain
+  `<form method="post">` gets 400 on submit even though JS rewrites
+  `form.action`.
 - `/resize` is NOT a conversion route (the registry has no X→X routes and
   `ConversionContext` carries no size params): `Pages/Resize/` +
   `Tools/Converters/ImageResizeService.cs` (singleton, its own
@@ -65,6 +87,26 @@ touching the project. See README.md for user-facing setup.
 
 ## Working rules for agents
 
+- **Feature branches are named `feat/feature-name`** (e.g.
+  `feat/auto-detect-from`), cut from `main`.
+- **PR format is fixed** — every PR uses this shape so reviewers always know
+  where to look:
+  - **Title:** one line, imperative mood, no prefix ("Auto-detect source
+    format on drop across /converter", not "feat: …" or "Fixed …").
+  - **Body:** Markdown with exactly these sections, in order:
+    - `## What` — 2–4 sentences: the user-visible change, one paragraph.
+    - `## Why` — the problem/motivation it solves (old behavior, complaints,
+      inconsistencies), grounded in what was actually observed.
+    - `## How` — bullet list of the implementation: registry/page-model/JS
+      changes, notable robustness work, cleanup, and which docs changed.
+      Cite file/class names; no code dumps.
+    - `## Testing` — test-suite result (e.g. "135/135 pass") with the new
+      coverage named, plus any manual smoke steps actually run.
+    - `## Notes for reviewers` (optional) — load-bearing quirks, deliberate
+      scope cuts, and things that look odd but are intentional. Omit the
+      section entirely when there's nothing to flag.
+  Write the body from the branch's commits + review rounds; don't pad it —
+  a section with nothing honest to say gets dropped rather than filler.
 - **Docs are part of the change.** Update AGENTS.md (layout, quirks, invariants,
   gaps) and README.md (user-facing behavior, artifact formats) in the same
   commit as the code they describe. Remove notes that become irrelevant — a

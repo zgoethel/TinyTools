@@ -16,9 +16,22 @@ public class HomePageCardTests
             new ConversionRoute(
                 Formats.Documents, Formats.Documents,
                 new DocumentTranscodeConverter(new LibreOfficeRunner(settings))),
+            new ConversionRoute(
+                Formats.Pdf, Formats.Docx,
+                new PdfToDocxConverter(new ConverterSettings())),
         ]);
 
         return new IndexModel(registry);
+    }
+
+    [Fact]
+    public void ConcretePairCardDescriptionUsesArrowedExtensions()
+    {
+        // PDF → DOCX is a concrete (non-family) route: its description must
+        // read like the family cards' ("A → B"), using extensions.
+        var card = CreateModel().ConversionCards.First(c => c.Url == "/converter/pdf/docx");
+
+        Assert.Equal(".pdf \u2192 .docx", card.Description);
     }
 
     [Fact]
@@ -27,7 +40,7 @@ public class HomePageCardTests
         var card = CreateModel().ConversionCards.First(c => c.Url == "/converter/docx/doc");
 
         Assert.Equal("Document", card.Title);
-        Assert.Equal("DOCX/DOC/ODT/RTF/TXT", card.Description);
+        Assert.Equal(".docx/.doc/.odt/.rtf/.txt", card.Description);
     }
 
     [Fact]
@@ -36,6 +49,6 @@ public class HomePageCardTests
         var card = CreateModel().ConversionCards.First(c => c.Url == "/converter/docx/pdf");
 
         Assert.Equal("Document \u2192 PDF", card.Title);
-        Assert.Equal("DOCX/DOC/ODT/RTF/TXT \u2192 PDF", card.Description);
+        Assert.Equal(".docx/.doc/.odt/.rtf/.txt \u2192 .pdf", card.Description);
     }
 }

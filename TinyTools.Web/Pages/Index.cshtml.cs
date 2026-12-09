@@ -24,12 +24,11 @@ public class IndexModel : PageModel
     {
         var (from, to) = route.RepresentativePair();
 
-        var isGrouped = route.From is ConversionFamily || route.To is ConversionFamily;
-        var fromLabel = Describe(route.From);
-        var toLabel = Describe(route.To);
-        var description = isGrouped
-            ? Join(fromLabel, toLabel)
-            : $"Convert a {from.Extension} file to {to.Extension}.";
+        // Every card description reads "A → B" in file extensions —
+        // lowercase, leading dot — whether the endpoint is a concrete format
+        // or a family listing its members (".docx/.doc/.odt/.rtf/.txt →
+        // .pdf"). Identical labels on both sides collapse to one.
+        var description = Join(Describe(route.From), Describe(route.To));
 
         return new ConversionCard(
             Join(route.From.DisplayName, route.To.DisplayName),
@@ -53,10 +52,15 @@ public class IndexModel : PageModel
     {
     }
 
+    /// <summary>
+    /// The endpoint's file extensions: the single one for a concrete format,
+    /// all members' joined with "/" for a family. Extensions are lowercase
+    /// and dot-prefixed by convention (see <see cref="Formats"/>).
+    /// </summary>
     private static string Describe(IConversionEndpoint endpoint) =>
         endpoint is ConversionFamily family
-            ? string.Join("/", family.Members.Select(m => m.DisplayName))
-            : endpoint.DisplayName;
+            ? string.Join("/", family.Members.Select(m => m.Extension))
+            : endpoint.Expand().Single().Extension;
 
     /// <summary>"A → B", collapsing to one label when both sides read the same.</summary>
     private static string Join(string from, string to) =>

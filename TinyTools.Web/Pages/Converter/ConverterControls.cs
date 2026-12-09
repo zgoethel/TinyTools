@@ -10,4 +10,6 @@ public sealed record ConverterControls(
     string? To,
     bool CanSwap,
     IReadOnlyDictionary<string, IReadOnlyList<string>> Compat,
+    IReadOnlyDictionary<string, string> Names,
+    IReadOnlyDictionary<string, string> Extensions,
     long MaxUploadBytes);
