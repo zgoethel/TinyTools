@@ -2,15 +2,15 @@
 // and the dropzone form. Data comes from the #converterData JSON block
 // rendered by _ConverterControls.cshtml.
 //
-// Two modes:
-//  - routed (/converter/{from}[/{to}]): the server rendered the form for a
-//    concrete pair; dropdown changes navigate.
-//  - landing (/converter, no "from"): a universal dropzone. Dropping a file
-//    detects the source format from its extension (data.exts, built from the
-//    registry), fills the "to" dropdown from data.compat/data.names, and
-//    points the form at /converter/{from}/{to} — all without a page load, so
-//    the dropped file is never re-uploaded. "to" only survives a "from"
-//    change when it is still a valid target for the new source.
+// Every /converter page behaves the same, whether it is the bare landing
+// page or a routed pair: dropping a file detects the source format from its
+// extension (data.exts, built from the registry), rebuilds the "to" dropdown
+// from data.compat/data.names, and points the form at /converter/{from}/{to}
+// — all without a page load, so the dropped file is never re-uploaded. A
+// chosen "to" only survives a "from" change when it is still a valid target
+// for the new source. Dropdown changes and the swap button are client-side
+// too; the routed URL is the initial state only. The server-rendered form
+// action (and its antiforgery token) remains the no-JS fallback.
 (function () {
     'use strict';
 
@@ -31,18 +31,9 @@
     var errorBox = document.getElementById('convertError');
     var successBox = document.getElementById('convertSuccess');
     var detectedBox = document.getElementById('detectedFormat');
-    var landing = !data.from;
 
     function targetsFor(fromId) {
         return data.compat[fromId] || [];
-    }
-
-    function navigate(fromId, toId) {
-        var url = data.root + '/' + encodeURIComponent(fromId);
-        if (toId) {
-            url += '/' + encodeURIComponent(toId);
-        }
-        window.location.assign(url);
     }
 
     function swapPossible() {
@@ -54,8 +45,8 @@
         swapBtn.style.display = swapPossible() ? '' : 'none';
     }
 
-    // Landing mode: rebuild the "to" dropdown from the compat map, keeping
-    // `preferred` selected when it is still a valid target for the new "from".
+    // Rebuild the "to" dropdown from the compat map, keeping `preferred`
+    // selected when it is still a valid target for the current "from".
     function populateTargets(preferred) {
         toSelect.textContent = '';
         var placeholder = document.createElement('option');
@@ -73,81 +64,58 @@
         }
     }
 
-    // Landing mode: aim the form at /converter/{from}/{to} and gate the submit
-    // button on a picked file plus both formats being chosen.
+    // Point the form at /converter/{from}/{to} and gate the submit button on
+    // a picked file plus both formats being chosen. The button label always
+    // tracks the chosen target.
     function updateFormState() {
-        if (!landing) {
-            return;
-        }
         var ready = !!(fromSelect.value && toSelect.value && fileInput.files.length);
         if (ready) {
             form.action = data.root + '/' + encodeURIComponent(fromSelect.value) +
                 '/' + encodeURIComponent(toSelect.value);
-            convertBtn.textContent = 'Convert to ' + (data.names[toSelect.value] || toSelect.value);
-        } else {
-            convertBtn.textContent = convertLabel;
         }
+        convertBtn.textContent = toSelect.value
+            ? 'Convert to ' + (data.names[toSelect.value] || toSelect.value)
+            : 'Convert';
         convertBtn.disabled = !ready;
+    }
+
+    function hideDetected() {
+        if (detectedBox) {
+            detectedBox.classList.add('d-none');
+        }
     }
 
     if (fromSelect && toSelect && swapBtn) {
         fromSelect.addEventListener('change', function () {
-            if (landing) {
-                // A manual source change invalidates any earlier detection.
-                if (detectedBox) {
-                    detectedBox.classList.add('d-none');
-                }
-                // "to" only survives if it is still valid for the new "from".
-                populateTargets(toSelect.value);
-                updateSwapButton();
-                updateFormState();
-                return;
-            }
-            // Clear "to" when it no longer matches the new "from" (or equals it).
-            if (!toSelect.value ||
-                toSelect.value === fromSelect.value ||
-                targetsFor(fromSelect.value).indexOf(toSelect.value) === -1) {
-                toSelect.value = '';
-            }
+            // A manual source change invalidates any earlier detection, and
+            // "to" only survives if it is still valid for the new "from".
+            hideDetected();
+            populateTargets(toSelect.value);
             updateSwapButton();
-            navigate(fromSelect.value, toSelect.value);
+            updateFormState();
         });
 
         toSelect.addEventListener('change', function () {
             updateSwapButton();
-            if (landing) {
-                updateFormState();
-                return;
-            }
-            if (toSelect.value) {
-                navigate(fromSelect.value, toSelect.value);
-            }
+            updateFormState();
         });
 
         swapBtn.addEventListener('click', function () {
             if (!fromSelect.value || !toSelect.value) {
                 return;
             }
-            if (landing) {
-                var previousFrom = fromSelect.value;
-                fromSelect.value = toSelect.value;
-                if (detectedBox) {
-                    detectedBox.classList.add('d-none');
-                }
-                populateTargets(previousFrom); // the old "from" is now the target
-                updateSwapButton();
-                updateFormState();
-                return;
-            }
-            navigate(toSelect.value, fromSelect.value);
+            var previousFrom = fromSelect.value;
+            fromSelect.value = toSelect.value;
+            hideDetected();
+            populateTargets(previousFrom); // the old "from" is now the target
+            updateSwapButton();
+            updateFormState();
         });
     }
 
     if (!dropzone || !fileInput || !form) {
         return;
     }
-
-    var convertLabel = convertBtn.textContent.replace(/\s+/g, ' ').trim();
 
     function showError(message) {
         errorBox.textContent = message;
@@ -191,28 +159,22 @@
                 ', over the limit of ' + formatBytes(data.maxBytes) + '.');
             return;
         }
-        if (landing) {
-            var detected = data.exts[fileExtension(file.name) || ''] || null;
-            if (detected) {
-                fromSelect.value = detected;
-                populateTargets(toSelect.value); // keep "to" only if still valid
-                if (detectedBox) {
-                    detectedBox.textContent = 'Detected: ' + (data.names[detected] || detected) +
-                        (toSelect.value ? '' : ' \u2014 choose a target format above.');
-                    detectedBox.classList.remove('d-none');
-                }
-            } else {
-                showError('Could not detect the format of "' + file.name +
-                    '" \u2014 choose the source format above.');
+        var detected = data.exts[fileExtension(file.name) || ''] || null;
+        if (detected) {
+            fromSelect.value = detected;
+            populateTargets(toSelect.value); // keep "to" only if still valid
+            if (detectedBox) {
+                detectedBox.textContent = 'Detected: ' + (data.names[detected] || detected) +
+                    (toSelect.value ? '' : ' \u2014 choose a target format above.');
+                detectedBox.classList.remove('d-none');
             }
+        } else {
+            showError('Could not detect the format of "' + file.name +
+                '" \u2014 choose the source format above.');
         }
         fileSummary.textContent = 'Selected: ' + file.name + ' (' + formatBytes(file.size) + ')';
         fileSummary.classList.remove('d-none');
-        if (landing) {
-            updateFormState();
-        } else {
-            convertBtn.disabled = false;
-        }
+        updateFormState();
     }
 
     dropzone.addEventListener('click', function (event) {
@@ -256,9 +218,9 @@
             showError('Choose a file to convert first.');
             return;
         }
-        // Routed pages render the pair into the form's action; the landing
-        // page sets it in updateFormState() once both formats are chosen.
-        var url = form.getAttribute('action') || window.location.href;
+        // The tag helper renders the routed pair as the initial action;
+        // updateFormState() rewrites it whenever the formats change.
+        var url = form.action;
 
         convertBtn.disabled = true;
         convertBtn.textContent = 'Converting\u2026';
@@ -300,14 +262,9 @@
         } catch (networkError) {
             showError('Network error: ' + networkError.message);
         } finally {
-            if (landing) {
-                // Re-gate the button and restore its "Convert to X" label
-                // (the form is still ready unless the file was cleared).
-                updateFormState();
-            } else {
-                convertBtn.textContent = convertLabel;
-                convertBtn.disabled = false;
-            }
+            // Re-gate the button and restore its label (the form is still
+            // ready unless the file was cleared).
+            updateFormState();
         }
     });
 })();

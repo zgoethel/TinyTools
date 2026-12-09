@@ -79,15 +79,15 @@ public class ConverterPageModelTests
     }
 
     [Fact]
-    public void LandingPageAcceptsEverySourceExtension()
+    public void UniversalAcceptCoversEverySourceExtension()
     {
         var model = CreateModel();
         model.OnGet(null, null);
 
-        Assert.Contains(".png", model.LandingAccept);
-        Assert.Contains(".jpeg", model.LandingAccept);
-        Assert.Contains(".md", model.LandingAccept); // txt alias
-        Assert.DoesNotContain(".ico", model.LandingAccept); // ICO is write-only, never a source
+        Assert.Contains(".png", model.AllSourceExtensions);
+        Assert.Contains(".jpeg", model.AllSourceExtensions);
+        Assert.Contains(".md", model.AllSourceExtensions); // txt alias
+        Assert.DoesNotContain(".ico", model.AllSourceExtensions); // ICO is write-only, never a source
     }
 
     [Fact]

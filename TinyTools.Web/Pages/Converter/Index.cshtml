@@ -11,49 +11,32 @@
     Convert @(Model.From?.DisplayName ?? "a file") @(Model.To is null ? "" : "to " + Model.To.DisplayName)
 </h1>
 
-@if (Model.Route is null && Model.From is null)
-{
-    <p class="text-muted">
-        Drop a file below and the source format is detected automatically —
-        or pick formats with the dropdowns above.
-    </p>
-    <form id="convertForm" method="post" enctype="multipart/form-data" asp-page="/Converter/Index">
-        <div id="dropzone" class="dropzone" tabindex="0" role="button"
-             aria-label="Drop a file here or press Enter to browse">
-            <input type="file" id="fileInput" name="file" accept="@Model.LandingAccept" hidden />
-            <p class="mb-1"><strong>Drop a file here</strong> or click to browse</p>
-            <p class="text-muted small mb-0">Maximum file size: @(Model.MaxUploadBytes / 1024 / 1024) MB.</p>
-            <p id="fileSummary" class="file-summary d-none"></p>
-        </div>
-        <p id="detectedFormat" class="mt-3 mb-0 d-none"></p>
-        <div class="d-grid gap-2 mt-3">
-            <button type="submit" id="convertBtn" class="btn btn-primary" disabled>Convert</button>
-        </div>
-    </form>
-}
-else if (Model.Route is null)
-{
-    // "from" chosen but no "to" yet: the header dropdowns drive navigation.
-    <p class="text-muted">Choose a target format above to continue.</p>
-}
-else
-{
-    <form id="convertForm" method="post" enctype="multipart/form-data"
-          asp-page="/Converter/Index" asp-route-from="@Model.From!.Id" asp-route-to="@Model.To!.Id">
-        <div id="dropzone" class="dropzone" tabindex="0" role="button"
-             aria-label="Drop a file here or press Enter to browse">
-            <input type="file" id="fileInput" name="file" accept="@string.Join(",", Model.From!.AcceptExtensions)" hidden />
-            <p class="mb-1"><strong>Drop @(Model.From.DisplayName) files here</strong> or click to browse</p>
-            <p class="text-muted small mb-0">Maximum file size: @(Model.MaxUploadBytes / 1024 / 1024) MB</p>
-            <p id="fileSummary" class="file-summary d-none"></p>
-        </div>
-        <div class="d-grid gap-2 mt-3">
-            <button type="submit" id="convertBtn" class="btn btn-primary" disabled>
-                Convert to @(Model.To!.DisplayName)
-            </button>
-        </div>
-    </form>
-}
+@* One universal form for every page state (landing, from-only, routed pair):
+   the dropzone accepts any supported format and converter.js detects the
+   source from the file name; a routed pair is only the initial pre-fill.
+   asp-page (with optional route values) makes the FormTagHelper inject the
+   antiforgery token and keeps the server-rendered action as the no-JS
+   fallback — JS rewrites form.action as formats change. *@
+<p class="text-muted">
+    Drop a file below and the source format is detected automatically —
+    or pick formats with the dropdowns above.
+</p>
+<form id="convertForm" method="post" enctype="multipart/form-data" asp-page="/Converter/Index"
+      asp-route-from="@(Model.From?.Id)" asp-route-to="@(Model.To?.Id)">
+    <div id="dropzone" class="dropzone" tabindex="0" role="button"
+         aria-label="Drop a file here or press Enter to browse">
+        <input type="file" id="fileInput" name="file" accept="@Model.AllSourceExtensions" hidden />
+        <p class="mb-1"><strong>Drop a file here</strong> or click to browse</p>
+        <p class="text-muted small mb-0">The source format is detected from the file name. Maximum file size: @(Model.MaxUploadBytes / 1024 / 1024) MB.</p>
+        <p id="fileSummary" class="file-summary d-none"></p>
+    </div>
+    <p id="detectedFormat" class="mt-3 mb-0 d-none"></p>
+    <div class="d-grid gap-2 mt-3">
+        <button type="submit" id="convertBtn" class="btn btn-primary" disabled>
+            @(Model.To is null ? "Convert" : $"Convert to {Model.To.DisplayName}")
+        </button>
+    </div>
+</form>
 
 <div id="convertError" class="alert alert-danger mt-3 d-none" role="alert"></div>
 <div id="convertSuccess" class="alert alert-success mt-3 d-none" role="alert"></div>

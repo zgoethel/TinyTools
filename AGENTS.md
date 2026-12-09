@@ -43,17 +43,19 @@ touching the project. See README.md for user-facing setup.
   `Pages/Shared/_ConverterLayout.cshtml` + `_ConverterControls.cshtml` (the
   layout reads the page model's `Controls` snapshot), with client behaviour in
   `wwwroot/js/converter.js` (reads the `#converterData` JSON block).
-  `/converter` with no `from` renders a universal landing page (no more
-  redirect to a default pair): dropping a file detects the source format from
-  its extension via `exts` in the JSON block, rebuilds the `to` dropdown from
-  `compat`/`names`, and aims the form at `/converter/{from}/{to}` — no
-  navigation, no re-upload; a chosen `to` only survives when it is still a
-  valid target for the detected `from`. Routed `/converter/{from}[/{to}]`
-  pages keep the server-rendered flow (dropdown changes navigate;
-  `/converter/{from}` with no target shows a prompt, no form). Quirk: the
-  landing form must keep `asp-page="/Converter/Index"` so the FormTagHelper
-  injects the antiforgery token — a plain `<form method="post">` gets 400 on
-  submit even though JS rewrites `form.action`.
+  Every page state — landing (`/converter`, no `from`), from-only, and routed
+  pairs — renders the SAME universal dropzone/form: dropping a file detects
+  the source format from its extension via `exts` in the JSON block,
+  rebuilds the `to` dropdown from `compat`/`names`, and re-aims the form at
+  `/converter/{from}/{to}` — no navigation, no re-upload; a chosen `to` only
+  survives when it is still a valid target for the new `from`. Dropdown
+  changes and swap are client-side too; the routed URL (home tiles link to
+  representative pairs) is the initial pre-fill only and is never rewritten
+  in the address bar. The server-rendered action + antiforgery token remain
+  the no-JS fallback. Quirk: the form must keep `asp-page="/Converter/Index"`
+  so the FormTagHelper injects the antiforgery token — a plain
+  `<form method="post">` gets 400 on submit even though JS rewrites
+  `form.action`.
 - `/resize` is NOT a conversion route (the registry has no X→X routes and
   `ConversionContext` carries no size params): `Pages/Resize/` +
   `Tools/Converters/ImageResizeService.cs` (singleton, its own

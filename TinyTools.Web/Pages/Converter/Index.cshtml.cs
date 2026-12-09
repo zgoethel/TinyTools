@@ -33,10 +33,10 @@ public class IndexModel : PageModel
     public long MaxUploadBytes => _settings.MaxUploadBytes;
 
     /// <summary>
-    /// accept= list for the landing page's universal file input: every
-    /// extension any source format accepts.
+    /// accept= list for the universal file input every /converter page uses:
+    /// every extension any source format accepts.
     /// </summary>
-    public string LandingAccept => string.Join(",", _registry.SourceFormats
+    public string AllSourceExtensions => string.Join(",", _registry.SourceFormats
         .SelectMany(f => f.AcceptExtensions)
         .Distinct(StringComparer.OrdinalIgnoreCase));
 
