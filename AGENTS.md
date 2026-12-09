@@ -110,7 +110,8 @@ touching the project. See README.md for user-facing setup.
 - **Feature branches are named `feat/feature-name`** (e.g.
   `feat/auto-detect-from`), cut from `main`.
 - **PR format is fixed** — every PR uses this shape so reviewers always know
-  where to look:
+  where to look. Hand PR bodies to the user as one fenced Markdown codeblock
+  (````markdown …````) so they can copy it verbatim:
   - **Title:** one line, imperative mood, no prefix ("Auto-detect source
     format on drop across /converter", not "feat: …" or "Fixed …").
   - **Body:** Markdown with exactly these sections, in order:
