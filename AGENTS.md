@@ -22,7 +22,7 @@ touching the project. See README.md for user-facing setup.
   concrete pair used by the home-page card links.
   `ConversionRegistry.ExtensionIndex` maps every source-format extension
   (aliases included) to its format id — the client-side detection data for
-  the `/converter` landing page. Format extensions are lowercase and
+  `/converter` pages. Format extensions are lowercase and
   dot-prefixed by convention; home-page tile descriptions render them
   directly (".pdf → .docx", families as ".docx/.doc/… → .pdf").
   `IConverter` implementations live in
@@ -51,8 +51,11 @@ touching the project. See README.md for user-facing setup.
   survives when it is still a valid target for the new `from`. Dropdown
   changes and swap are client-side too; the routed URL (home tiles link to
   representative pairs) is the initial pre-fill only and is never rewritten
-  in the address bar. The server-rendered action + antiforgery token remain
-  the no-JS fallback. Quirk: the form must keep `asp-page="/Converter/Index"`
+  in the address bar. The tag-helper-rendered action seeds the initial
+  submit URL until JS rewrites it, and the FormTagHelper injects the
+  antiforgery token; the submit button ships server-side disabled, so
+  conversion requires JS (as before this feature). Quirk: the form must keep
+  `asp-page="/Converter/Index"`
   so the FormTagHelper injects the antiforgery token — a plain
   `<form method="post">` gets 400 on submit even though JS rewrites
   `form.action`.

@@ -15,8 +15,9 @@
    the dropzone accepts any supported format and converter.js detects the
    source from the file name; a routed pair is only the initial pre-fill.
    asp-page (with optional route values) makes the FormTagHelper inject the
-   antiforgery token and keeps the server-rendered action as the no-JS
-   fallback — JS rewrites form.action as formats change. *@
+   antiforgery token and render the routed pair as the initial form action
+   until JS rewrites it. The button ships server-side disabled: conversion
+   requires JS (unchanged from before the detect-on-drop feature). *@
 <p class="text-muted">
     Drop a file below and the source format is detected automatically —
     or pick formats with the dropdowns above.

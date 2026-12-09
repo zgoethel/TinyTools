@@ -161,6 +161,17 @@ public class ConverterPageModelTests
     }
 
     [Fact]
+    public void PostWithoutFormatsIsRejected()
+    {
+        // Landing/from-only pages render the same form, but its action is
+        // only rewritten by JS once both formats are chosen; a formatless
+        // POST (e.g. stale no-JS submit) must not reach a converter.
+        var result = CreateModel().OnPostAsync(null, null, null).Result;
+
+        Assert.Equal(400, Assert.IsType<BadRequestObjectResult>(result).StatusCode);
+    }
+
+    [Fact]
     public void PostWithoutFileIsRejected()
     {
         var result = CreateModel().OnPostAsync("pdf", "docx", null).Result;
