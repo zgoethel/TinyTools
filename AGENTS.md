@@ -59,6 +59,26 @@ touching the project. See README.md for user-facing setup.
   so the FormTagHelper injects the antiforgery token — a plain
   `<form method="post">` gets 400 on submit even though JS rewrites
   `form.action`.
+- `TinyTools.Web/wwwroot/fonts/` — self-hosted brand fonts: latin variable-weight
+  woff2 subsets of **Space Grotesk** (titles: `.page-title`, `.navbar-brand`) and
+  **Source Sans 3** (body), both OFL (license files shipped alongside), plus
+  `@font-face` declarations in `site.css`. No third-party font CDNs — keep it
+  that way (containerized app, no external calls).
+- Brand assets: `wwwroot/favicon.svg` is the source of truth for the mark
+  (eucalyptus squircle + off-white "T"); `wwwroot/favicon.ico` (16/32/48) and
+  `wwwroot/images/readme-header.png` (README banner) are rendered derivatives
+  of the same geometry (Pillow + the Space Grotesk TTF from google/fonts) —
+  if you tweak the mark, re-render both. Brand colors live in `site.css`
+  `:root` tokens (`--tt-accent` #3e6e64 eucalyptus, `--tt-paper` #fbfaf8,
+  `--tt-ink` #24312e) and are pushed into Bootstrap via `--bs-*` overrides;
+  there is exactly one accent — don't add a second hue.
+- `TinyTools.Web/wwwroot/lib/` — vendored Bootstrap/jQuery that came with the
+  project template (no libman manifest); `.gitattributes` marks them
+  `linguist-vendored` so they stay out of GitHub language stats. Don't
+  hand-edit; refresh from a newer template or the vendor's dist when needed.
+- Footer: copyright + a static "Open-source licenses" modal (plain markup in
+  `_Layout.cshtml`, Bootstrap modal only — no new deps). Keep the component
+  list in sync when dependencies or container tools change.
 - `/resize` is NOT a conversion route (the registry has no X→X routes and
   `ConversionContext` carries no size params): `Pages/Resize/` +
   `Tools/Converters/ImageResizeService.cs` (singleton, its own
@@ -83,14 +103,19 @@ touching the project. See README.md for user-facing setup.
   early when it is not installed.
 - `Dockerfile` + `docker-compose.yml` — multi-stage image (sdk:10.0 →
   aspnet:10.0, runtime stage installs headless LibreOffice); compose serves
-  the app on host port 8080.
+  the app on host port 8080. The Dockerfile also carries a **`ci-test`** stage
+  (between `build` and `runtime` — BuildKit rejects forward stage references)
+  that runs the whole test suite in a Linux container; the shared `APT_TOOLS`
+  ARG keeps its tool install identical to the runtime stage's. See CI &
+  releases below.
 
 ## Working rules for agents
 
 - **Feature branches are named `feat/feature-name`** (e.g.
   `feat/auto-detect-from`), cut from `main`.
 - **PR format is fixed** — every PR uses this shape so reviewers always know
-  where to look:
+  where to look. Hand PR bodies to the user as one fenced Markdown codeblock
+  (````markdown …````) so they can copy it verbatim:
   - **Title:** one line, imperative mood, no prefix ("Auto-detect source
     format on drop across /converter", not "feat: …" or "Fixed …").
   - **Body:** Markdown with exactly these sections, in order:
@@ -273,3 +298,38 @@ dotnet test TinyTools.slnx
 ```
 
 Filter a single class/test with `--filter "FullyQualifiedName~SmokeTests"`.
+
+## CI & releases
+
+- `.github/workflows/ci.yml` (check name **`test`**) is a single **fully
+  Dockerized** job: it builds the `runtime` target (validates the production
+  image graph) and the `ci-test` target of the same Dockerfile, then runs the
+  whole suite + XPlat coverage **inside the ci-test container** — the
+  LibreOffice/potrace-backed converters execute for real, so the coverage
+  number is honest (no guard-skipped tests dragging it down) and image-side
+  breakage fails the same check. The trade-off is speed: minutes per run cold;
+  gha build cache keeps rebuilds cheap. Coverage is **measured, never gated** —
+  there is deliberately no minimum-coverage requirement; don't add one. On
+  `main` it also publishes `{tests, lineCoverage, updated}` JSON to an orphan
+  **`badges`** branch, which the README badges read from raw.githubusercontent.
+  The badges only refresh on `main` (a red run does update them, via an
+  `always()` step); until the first post-merge run the badge URLs 404.
+  Quirks: ci-test stages `FROM build` (it has the SDK; runtime doesn't) and
+  must sit ABOVE runtime in the Dockerfile — BuildKit refuses forward stage
+  references, and a multi-`-f` overlay file does NOT share stages either
+  (tested). The ci-test build needs **`load: true`**: the buildx builder is
+  itself a container, so without exporting into the runner's local daemon the
+  `docker run` steps get "pull access denied". The coverage run overrides the
+  image entrypoint (`--entrypoint dotnet`) and bind-mounts `/src/coverage`
+  out to the runner, because the image CMD runs the plain suite without
+  coverage collection. The `TestFiles.LibreOfficeAvailable` guards still exist
+  for local bare-runner runs; in CI they never trigger.
+- **Branch protection must be enabled by a repo admin** (no `gh` CLI on this
+  machine): Settings → Branches → main → require the **`test`** check to pass.
+  Until then the CI runs but does not block merges.
+- `.github/workflows/docker-release.yml` fires on every push to `main` (i.e.
+  PR merges): builds the Dockerfile (amd64, the ubuntu runner's arch), pushes
+  `ghcr.io/zgoethel/tinytools:YYYY.MM.DD.N` + `:latest` to GHCR, and cuts a
+  GitHub Release with the same version. `N` is the per-day merge count derived
+  from existing tags; a `concurrency` group serializes releases so two merges
+  can't race on the number.

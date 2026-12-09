@@ -248,6 +248,11 @@ public class ConverterPageModelTests
     public async Task PostAcceptsTextExtensionAliases(string fileName)
     {
         // .md/.log uploads must be accepted for the "txt" source (aliases).
+        if (!TestFiles.LibreOfficeAvailable)
+        {
+            return; // txt→PDF conversion depends on LibreOffice.
+        }
+
         var file = new FakeFile(fileName, "Hello, alias."u8.ToArray());
 
         var result = Assert.IsType<FileStreamResult>(await CreateModel().OnPostAsync("txt", "pdf", file));
