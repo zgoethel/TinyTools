@@ -1,6 +1,58 @@
-# TinyTools
+![TinyTools — suite of small tools and file converters](TinyTools.Web/wwwroot/images/readme-header.png)
 
-_A collection of small web tools, primarily converters for common file formats._
+[![Release](https://img.shields.io/github/v/release/zgoethel/TinyTools?style=flat-square&color=3e6e64)](https://github.com/zgoethel/TinyTools/releases)
+[![Tests](https://img.shields.io/badge/dynamic/json?url=https://raw.githubusercontent.com/zgoethel/TinyTools/badges/coverage.json&query=%24.tests&label=tests&style=flat-square)](https://github.com/zgoethel/TinyTools/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/badge/dynamic/json?url=https://raw.githubusercontent.com/zgoethel/TinyTools/badges/coverage.json&query=%24.lineCoverage&suffix=%25&label=coverage&color=3e6e64&style=flat-square)](https://github.com/zgoethel/TinyTools/actions/workflows/ci.yml)
+
+## Quick start (Docker)
+
+The simplest way to run TinyTools — the image carries everything (headless
+LibreOffice, potrace, fonts), so no host dependencies are needed:
+
+```bash
+docker compose up --build       # serves http://localhost:8080
+```
+
+Prebuilt images are published to the GitHub Container Registry with every
+[release](https://github.com/zgoethel/TinyTools/releases) (cut automatically on
+each merge to `main`), versioned `YYYY.MM.DD.N` by merge date, plus a rolling
+`latest`:
+
+```bash
+docker pull ghcr.io/zgoethel/tinytools:latest
+docker run -p 8080:8080 ghcr.io/zgoethel/tinytools:latest
+```
+
+## Running from source
+
+Requires the **.NET 10 SDK**. The app itself is plain ASP.NET Core and runs
+anywhere .NET does; two optional host tools unlock the converters that need
+them. Without them, those conversions fail with an actionable error while
+everything else keeps working:
+
+| Dependency | Powers | Install (auto-probed locations) |
+|---|---|---|
+| LibreOffice | document ⇄ document (DOCX, DOC, ODT, RTF, TXT), document → PDF | macOS: `brew install --cask libreoffice` (probed at `/Applications/LibreOffice.app/Contents/MacOS/soffice`); Debian/Ubuntu: `apt-get install libreoffice-writer-nogui fonts-liberation2 fonts-crosextra-carlito fonts-crosextra-caladea` (probed at `/usr/bin/soffice` and friends) |
+| potrace | raster → SVG | Ubuntu/Debian: `apt-get install potrace`; macOS: `brew install potrace` (also probed at `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`) |
+
+Windows is not exercised by the project; if your executables are not on `PATH`,
+point `Converter:LibreOfficePath` / `Converter:PotracePath` at them (see
+[Converter settings](#converter-settings-appsettingsjson)).
+
+```bash
+dotnet run --project TinyTools.Web        # http://localhost:5049
+dotnet run --project TinyTools.Web --launch-profile https   # https://localhost:7273
+```
+
+Build and test:
+
+```bash
+dotnet build TinyTools.slnx
+dotnet test TinyTools.slnx
+```
+
+Tests that depend on LibreOffice skip themselves when it is not installed, so
+the suite passes on a bare SDK machine.
 
 ## Platform Specifications
 
@@ -11,39 +63,15 @@ _A collection of small web tools, primarily converters for common file formats._
 - **Solution format:** `.slnx` (the XML solution format introduced with .NET 10;
   requires SDK 10+ or a recent Visual Studio)
 - **Storage/DB:** none — tools are stateless converters
+- **Fonts:** Space Grotesk (titles) + Source Sans 3 (body), self-hosted OFL
+  woff2 subsets in `TinyTools.Web/wwwroot/fonts` — no third-party font CDNs
 
-## Building
-
-```bash
-dotnet build TinyTools.slnx
-```
-
-## Running
-
-Run locally against the .NET SDK:
-
-```bash
-dotnet run --project TinyTools.Web        # http://localhost:5049
-dotnet run --project TinyTools.Web --launch-profile https   # https://localhost:7273
-```
-
-Run the test suite:
-
-```bash
-dotnet test TinyTools.slnx
-```
-
-## Docker
+## Docker image
 
 The container listens on plain HTTP on port 8080 (TLS is expected to be
-terminated by an upstream reverse proxy, if any):
-
-```bash
-docker compose up --build       # serves http://localhost:8080
-```
-
+terminated by an upstream reverse proxy, if any), built for `linux/amd64`.
 The image is multi-stage (`sdk:10.0` build → `aspnet:10.0` runtime); the
-compose file builds it from the repo root. The runtime image installs headless
+compose file builds it from the repo root. The runtime installs headless
 LibreOffice (plus metric-compatible fonts) so DOCX→PDF works in the container,
 and `potrace` for raster→SVG.
 

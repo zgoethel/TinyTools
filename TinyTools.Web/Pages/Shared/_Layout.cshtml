@@ -4,6 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>@ViewData["Title"] - TinyTools</title>
+    <link rel="icon" type="image/svg+xml" href="~/favicon.svg" asp-append-version="true" />
+    <link rel="icon" type="image/x-icon" href="~/favicon.ico" asp-append-version="true" />
     <script type="importmap"></script>
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
@@ -11,9 +13,12 @@
 </head>
 <body>
     <header>
-        <nav class="navbar navbar-expand-sm navbar-toggleable-sm navbar-light bg-white border-bottom box-shadow mb-3">
+        <nav class="navbar navbar-expand-sm navbar-toggleable-sm navbar-light bg-body border-bottom mb-3">
             <div class="container">
-                <a class="navbar-brand" asp-area="" asp-page="/Index">TinyTools</a>
+                <a class="navbar-brand d-inline-flex align-items-center gap-2" asp-area="" asp-page="/Index">
+                    <img src="~/favicon.svg" asp-append-version="true" width="24" height="24" alt="" />
+                    TinyTools
+                </a>
                 <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse" aria-controls="navbarSupportedContent"
                         aria-expanded="false" aria-label="Toggle navigation">
                     <span class="navbar-toggler-icon"></span>
@@ -41,10 +46,111 @@
     </div>
 
     <footer class="border-top footer text-muted">
-        <div class="container">
-            &copy; 2026
+        <div class="container d-flex justify-content-between">
+            <span>&copy; 2026 TinyTools</span>
+            <a href="#" class="text-muted" data-bs-toggle="modal" data-bs-target="#licensesModal">Open-source licenses</a>
         </div>
     </footer>
+
+    <!-- Open-source licenses: static markup + the Bootstrap modal (the bundle
+         JS is already loaded); no external fetches. Keep this list in sync
+         when dependencies or container tools are added/removed. -->
+    <div class="modal fade" id="licensesModal" tabindex="-1" aria-labelledby="licensesModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="licensesModalLabel">Open-source licenses</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body small">
+                    <p>
+                        TinyTools itself is released under the
+                        <a href="https://github.com/zgoethel/TinyTools/blob/main/LICENSE" target="_blank" rel="noopener">MIT license</a>.
+                        It relies on the following open-source software; the bundled license texts ship under
+                        <code>wwwroot/lib/*/LICENSE*</code> (front-end) and <code>wwwroot/fonts</code> (fonts).
+                    </p>
+
+                    <h6 class="text-uppercase text-muted mt-3 mb-2" style="font-size: 0.75rem;">Front-end (bundled)</h6>
+                    <table class="table table-sm mb-0">
+                        <colgroup><col style="width: 34%"><col style="width: 16%"><col style="width: 50%"></colgroup>
+                        <tbody>
+                            <tr>
+                                <td><a href="https://getbootstrap.com" target="_blank" rel="noopener">Bootstrap</a></td>
+                                <td>MIT</td>
+                                <td class="text-muted">CSS framework</td>
+                            </tr>
+                            <tr>
+                                <td><a href="https://jquery.org/license" target="_blank" rel="noopener">jQuery</a>, <a href="https://github.com/jquery-validation/jquery-validation" target="_blank" rel="noopener">jQuery Validation</a>, <a href="https://github.com/aspnet/jquery-validation-unobtrusive" target="_blank" rel="noopener">jQuery Validation Unobtrusive</a></td>
+                                <td>MIT</td>
+                                <td class="text-muted">DOM and form validation</td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <h6 class="text-uppercase text-muted mt-3 mb-2" style="font-size: 0.75rem;">Fonts (self-hosted)</h6>
+                    <table class="table table-sm mb-0">
+                        <colgroup><col style="width: 34%"><col style="width: 16%"><col style="width: 50%"></colgroup>
+                        <tbody>
+                            <tr>
+                                <td><a href="https://github.com/floriankarsten/space-grotesk" target="_blank" rel="noopener">Space Grotesk</a></td>
+                                <td>OFL 1.1</td>
+                                <td class="text-muted">Titles; license text in <code>wwwroot/fonts</code></td>
+                            </tr>
+                            <tr>
+                                <td><a href="https://github.com/adobe-fonts/source-sans" target="_blank" rel="noopener">Source Sans 3</a> (Adobe)</td>
+                                <td>OFL 1.1</td>
+                                <td class="text-muted">Body text; license text in <code>wwwroot/fonts</code></td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <h6 class="text-uppercase text-muted mt-3 mb-2" style="font-size: 0.75rem;">Server-side libraries</h6>
+                    <table class="table table-sm mb-0">
+                        <colgroup><col style="width: 34%"><col style="width: 16%"><col style="width: 50%"></colgroup>
+                        <tbody>
+                            <tr>
+                                <td><a href="https://github.com/dlemstra/Magick.NET" target="_blank" rel="noopener">Magick.NET</a> + bundled <a href="https://imagemagick.org" target="_blank" rel="noopener">ImageMagick</a> natives</td>
+                                <td>Apache-2.0</td>
+                                <td class="text-muted">Raster decode/encode</td>
+                            </tr>
+                            <tr>
+                                <td><a href="https://github.com/UglyToil/PdfPig" target="_blank" rel="noopener">PdfPig</a></td>
+                                <td>Apache-2.0</td>
+                                <td class="text-muted">PDF text extraction</td>
+                            </tr>
+                            <tr>
+                                <td><a href="https://github.com/skiasharp/skiasharp" target="_blank" rel="noopener">SkiaSharp</a> / <a href="https://github.com/wieslawsoltes/Svg.Skia" target="_blank" rel="noopener">Svg.Skia</a></td>
+                                <td>MIT</td>
+                                <td class="text-muted">SVG rendering</td>
+                            </tr>
+                            <tr>
+                                <td><a href="https://github.com/dotnet/Open-XML-SDK" target="_blank" rel="noopener">DocumentFormat.OpenXml</a></td>
+                                <td>MIT</td>
+                                <td class="text-muted">DOCX handling</td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <h6 class="text-uppercase text-muted mt-3 mb-2" style="font-size: 0.75rem;">Container tools (Docker image only)</h6>
+                    <table class="table table-sm mb-0">
+                        <colgroup><col style="width: 34%"><col style="width: 16%"><col style="width: 50%"></colgroup>
+                        <tbody>
+                            <tr>
+                                <td><a href="https://www.libreoffice.org" target="_blank" rel="noopener">LibreOffice</a> (headless)</td>
+                                <td>MPL-2.0</td>
+                                <td class="text-muted">Document ⇄ PDF conversions</td>
+                            </tr>
+                            <tr>
+                                <td><a href="https://potrace.sourceforge.net" target="_blank" rel="noopener">potrace</a></td>
+                                <td>GPL-2.0-or-later</td>
+                                <td class="text-muted">Raster → SVG; invoked as a subprocess, never linked</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>

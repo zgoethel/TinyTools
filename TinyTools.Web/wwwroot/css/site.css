@@ -1,3 +1,36 @@
+/* Brand tokens: warm paper, deep ink, one muted eucalyptus accent.
+   Bootstrap consumes these through the --bs-* overrides below, so the
+   whole palette stays in one place. Fonts are self-hosted (OFL) in
+   wwwroot/fonts — latin variable-weight woff2 subsets. */
+:root {
+  --tt-accent: #3e6e64;
+  --tt-accent-deep: #35605a;
+  --tt-accent-soft: rgba(62, 110, 100, 0.08);
+  --tt-paper: #fbfaf8;
+  --tt-ink: #24312e;
+  --bs-body-bg: var(--tt-paper);
+  --bs-body-bg-rgb: 251, 250, 248; /* .bg-body reads the RGB triple, not the hex */
+  --bs-body-color: var(--tt-ink);
+  --bs-card-bg: #fff;
+  --bs-link-color: var(--tt-accent);
+  --bs-link-hover-color: var(--tt-accent-deep);
+  --bs-emphasis-color: var(--tt-ink);
+}
+
+@font-face {
+  font-family: 'Space Grotesk';
+  src: url('../fonts/space-grotesk-latin-wght-normal.woff2') format('woff2');
+  font-weight: 300 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Source Sans 3';
+  src: url('../fonts/source-sans-3-latin-wght-normal.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
 html {
   font-size: 14px;
 }
@@ -9,7 +42,7 @@ html {
 }
 
 .btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {
-  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem #258cfb;
+  box-shadow: 0 0 0 0.1rem var(--tt-paper), 0 0 0 0.25rem var(--tt-accent);
 }
 
 html {
@@ -19,6 +52,8 @@ html {
 
 body {
   margin-bottom: 60px;
+  font-family: 'Source Sans 3', system-ui, -apple-system, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
 }
 
 .form-floating > .form-control-plaintext::placeholder, .form-floating > .form-control::placeholder {
@@ -29,7 +64,16 @@ body {
 .form-floating > .form-control-plaintext:focus::placeholder, .form-floating > .form-control:focus::placeholder {
   text-align: start;
 }
-/* Shared page-top header size for every page (matches Bootstrap's h3 sizing). */
+/* Shared page-top header size for every page (matches Bootstrap's h3 sizing).
+   Titles use Space Grotesk; everything else stays on Source Sans 3. */
+.page-title,
+.navbar-brand {
+  font-family: 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
 .page-title {
   font-size: calc(1.3rem + 0.6vw);
 }
@@ -54,8 +98,8 @@ body {
 .dropzone:hover,
 .dropzone:focus,
 .dropzone--hover {
-  border-color: #258cfb;
-  background-color: rgba(37, 140, 251, 0.06);
+  border-color: var(--tt-accent);
+  background-color: var(--tt-accent-soft);
 }
 
 .dropzone .file-summary {

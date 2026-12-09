@@ -1,0 +1,4 @@
+# Keep large vendored web assets out of GitHub language stats / contribution
+# counting: Bootstrap + jQuery (libman-style folders under wwwroot/lib) ship
+# full sources, source maps and RTL variants — ~60 files, none of them ours.
+TinyTools.Web/wwwroot/lib/** linguist-vendored

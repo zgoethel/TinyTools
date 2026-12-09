@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# One run per ref at a time; superseded PR runs are cancelled.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write # badge-publish step pushes to the orphan `badges` branch
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Test + coverage
+        id: test
+        run: >-
+          dotnet test TinyTools.slnx -c Release
+          --collect:"XPlat Code Coverage"
+          --results-directory coverage
+          --logger:"console;verbosity=normal"
+
+      # Line-coverage gate. The threshold is deliberately modest; ratchet it up
+      # as coverage grows rather than letting it drift.
+      - name: Coverage gate
+        id: coverage
+        shell: bash
+        env:
+          COVERAGE_THRESHOLD: "80"
+        run: |
+          set -o pipefail
+          python3 - <<'EOF' | tee -a "$GITHUB_OUTPUT"
+          import glob, os, sys, xml.etree.ElementTree as ET
+          valid = covered = 0
+          for path in glob.glob("coverage/**/coverage.cobertura.xml", recursive=True):
+              root = ET.parse(path).getroot()
+              valid += int(root.get("lines-valid", 0))
+              covered += int(root.get("lines-covered", 0))
+          pct = (covered / valid * 100) if valid else 0.0
+          threshold = float(os.environ["COVERAGE_THRESHOLD"])
+          print(f"lineCoverage={pct:.1f}")
+          print(f"linesCovered={covered}")
+          print(f"linesValid={valid}")
+          if pct < threshold:
+              print(f"::error::Line coverage {pct:.1f}% is below the {threshold:.0f}% threshold", file=sys.stderr)
+              sys.exit(1)
+          EOF
+
+      - name: Coverage summary
+        if: always()
+        run: |
+          {
+            echo "## Coverage"
+            echo ""
+            echo "- Line coverage: ${{ steps.coverage.outputs.lineCoverage }}% (${{ steps.coverage.outputs.linesCovered }}/${{ steps.coverage.outputs.linesValid }} lines)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/**/coverage.cobertura.xml
+          if-no-files-found: warn
+
+      # Badge feed: on main, publish tests/coverage status as JSON on an orphan
+      # `badges` branch; the README badges read it from raw.githubusercontent.
+      # Runs even when the job failed so the badges can go red.
+      - name: Publish badge data
+        if: always() && github.ref == 'refs/heads/main'
+        env:
+          TEST_OUTCOME: ${{ steps.test.outcome }}
+          COVERAGE: ${{ steps.coverage.outputs.lineCoverage }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch origin badges:badges 2>/dev/null; then
+            git checkout badges
+          else
+            git checkout --orphan badges
+            git rm -rf --quiet . || true
+          fi
+          if [ "$TEST_OUTCOME" = "success" ] && [ -n "$COVERAGE" ]; then
+            cat > coverage.json <<EOF
+          {"tests":"passing","lineCoverage":$COVERAGE,"updated":"$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
+          EOF
+          else
+            cat > coverage.json <<EOF
+          {"tests":"failing","lineCoverage":null,"updated":"$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
+          EOF
+          fi
+          git add coverage.json
+          git commit -m "badges: tests=$TEST_OUTCOME coverage=${COVERAGE:-n/a}"
+          git push -f origin badges

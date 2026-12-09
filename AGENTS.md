@@ -59,6 +59,26 @@ touching the project. See README.md for user-facing setup.
   so the FormTagHelper injects the antiforgery token — a plain
   `<form method="post">` gets 400 on submit even though JS rewrites
   `form.action`.
+- `TinyTools.Web/wwwroot/fonts/` — self-hosted brand fonts: latin variable-weight
+  woff2 subsets of **Space Grotesk** (titles: `.page-title`, `.navbar-brand`) and
+  **Source Sans 3** (body), both OFL (license files shipped alongside), plus
+  `@font-face` declarations in `site.css`. No third-party font CDNs — keep it
+  that way (containerized app, no external calls).
+- Brand assets: `wwwroot/favicon.svg` is the source of truth for the mark
+  (eucalyptus squircle + off-white "T"); `wwwroot/favicon.ico` (16/32/48) and
+  `wwwroot/images/readme-header.png` (README banner) are rendered derivatives
+  of the same geometry (Pillow + the Space Grotesk TTF from google/fonts) —
+  if you tweak the mark, re-render both. Brand colors live in `site.css`
+  `:root` tokens (`--tt-accent` #3e6e64 eucalyptus, `--tt-paper` #fbfaf8,
+  `--tt-ink` #24312e) and are pushed into Bootstrap via `--bs-*` overrides;
+  there is exactly one accent — don't add a second hue.
+- `TinyTools.Web/wwwroot/lib/` — vendored Bootstrap/jQuery that came with the
+  project template (no libman manifest); `.gitattributes` marks them
+  `linguist-vendored` so they stay out of GitHub language stats. Don't
+  hand-edit; refresh from a newer template or the vendor's dist when needed.
+- Footer: copyright + a static "Open-source licenses" modal (plain markup in
+  `_Layout.cshtml`, Bootstrap modal only — no new deps). Keep the component
+  list in sync when dependencies or container tools change.
 - `/resize` is NOT a conversion route (the registry has no X→X routes and
   `ConversionContext` carries no size params): `Pages/Resize/` +
   `Tools/Converters/ImageResizeService.cs` (singleton, its own
@@ -273,3 +293,23 @@ dotnet test TinyTools.slnx
 ```
 
 Filter a single class/test with `--filter "FullyQualifiedName~SmokeTests"`.
+
+## CI & releases
+
+- `.github/workflows/ci.yml` (check name **`test`**) runs the test suite with
+  XPlat code coverage on every PR and on pushes to `main`, then gates on line
+  coverage (`COVERAGE_THRESHOLD`, currently 80%; baseline at introduction was
+  83% — ratchet it up, never down). On `main` it also publishes
+  `{tests, lineCoverage, updated}` JSON to an orphan **`badges`** branch, which
+  the README badges read from raw.githubusercontent. The badges only refresh on
+  `main` (a red run does update them, via an `always()` step); until the first
+  post-merge run the badge URLs 404.
+- **Branch protection must be enabled by a repo admin** (no `gh` CLI on this
+  machine): Settings → Branches → main → require the **`test`** check to pass.
+  Until then the CI runs but does not block merges.
+- `.github/workflows/docker-release.yml` fires on every push to `main` (i.e.
+  PR merges): builds the Dockerfile (amd64, the ubuntu runner's arch), pushes
+  `ghcr.io/zgoethel/tinytools:YYYY.MM.DD.N` + `:latest` to GHCR, and cuts a
+  GitHub Release with the same version. `N` is the per-day merge count derived
+  from existing tags; a `concurrency` group serializes releases so two merges
+  can't race on the number.
