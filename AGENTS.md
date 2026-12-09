@@ -89,6 +89,24 @@ touching the project. See README.md for user-facing setup.
 
 - **Feature branches are named `feat/feature-name`** (e.g.
   `feat/auto-detect-from`), cut from `main`.
+- **PR format is fixed** — every PR uses this shape so reviewers always know
+  where to look:
+  - **Title:** one line, imperative mood, no prefix ("Auto-detect source
+    format on drop across /converter", not "feat: …" or "Fixed …").
+  - **Body:** Markdown with exactly these sections, in order:
+    - `## What` — 2–4 sentences: the user-visible change, one paragraph.
+    - `## Why` — the problem/motivation it solves (old behavior, complaints,
+      inconsistencies), grounded in what was actually observed.
+    - `## How` — bullet list of the implementation: registry/page-model/JS
+      changes, notable robustness work, cleanup, and which docs changed.
+      Cite file/class names; no code dumps.
+    - `## Testing` — test-suite result (e.g. "135/135 pass") with the new
+      coverage named, plus any manual smoke steps actually run.
+    - `## Notes for reviewers` (optional) — load-bearing quirks, deliberate
+      scope cuts, and things that look odd but are intentional. Omit the
+      section entirely when there's nothing to flag.
+  Write the body from the branch's commits + review rounds; don't pad it —
+  a section with nothing honest to say gets dropped rather than filler.
 - **Docs are part of the change.** Update AGENTS.md (layout, quirks, invariants,
   gaps) and README.md (user-facing behavior, artifact formats) in the same
   commit as the code they describe. Remove notes that become irrelevant — a
