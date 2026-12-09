@@ -122,20 +122,26 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Build runtime image
-        run: >-
-          docker buildx build
-          --target runtime
-          --cache-from type=gha
-          --cache-to type=gha,mode=max
-          -t tinytools:ci .
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          tags: tinytools:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
+      # load: true is load-bearing — the buildx builder is a container, so
+      # without exporting the image into the runner's local daemon the
+      # `docker run` below cannot see it (pull access denied).
       - name: Build ci-test image
-        run: >-
-          docker buildx build
-          --target ci-test
-          --cache-from type=gha
-          --cache-to type=gha,mode=max
-          -t tinytools-tests:ci .
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: ci-test
+          tags: tinytools-tests:ci
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
       - name: Run test suite in container
         run: docker run --rm tinytools-tests:ci

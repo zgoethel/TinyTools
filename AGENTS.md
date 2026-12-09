@@ -317,7 +317,10 @@ Filter a single class/test with `--filter "FullyQualifiedName~SmokeTests"`.
   bare runner). gha build cache keeps rebuilds cheap. Quirk: ci-test stages
   `FROM build` (it has the SDK; runtime doesn't) and must sit ABOVE runtime
   in the Dockerfile — BuildKit refuses forward stage references, and a
-  multi-`-f` overlay file does NOT share stages either (tested).
+  multi-`-f` overlay file does NOT share stages either (tested). The ci-test
+  build uses `docker/build-push-action` with **`load: true`**: the buildx
+  builder is itself a container, so without exporting into the runner's local
+  daemon the following `docker run` gets "pull access denied".
 - **Branch protection must be enabled by a repo admin** (no `gh` CLI on this
   machine): Settings → Branches → main → require the **`test`** check (and
   **`docker-test`**, if you want the in-image run to gate merges too) to pass.
