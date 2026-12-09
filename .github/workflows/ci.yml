@@ -65,7 +65,12 @@ jobs:
           {
             echo "## Coverage"
             echo ""
-            echo "- Line coverage: ${{ steps.coverage.outputs.lineCoverage }}% (${{ steps.coverage.outputs.linesCovered }}/${{ steps.coverage.outputs.linesValid }} lines)"
+            COV="${{ steps.coverage.outputs.lineCoverage }}"
+            if [ -n "$COV" ]; then
+              echo "- Line coverage: ${COV}% (${{ steps.coverage.outputs.linesCovered }}/${{ steps.coverage.outputs.linesValid }} lines)"
+            else
+              echo "- Coverage gate did not run (tests or gate failed earlier)."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload coverage artifact
@@ -103,5 +108,7 @@ jobs:
           EOF
           fi
           git add coverage.json
-          git commit -m "badges: tests=$TEST_OUTCOME coverage=${COVERAGE:-n/a}"
+          # Nothing to commit when two runs produce identical JSON in the same
+          # second; don't fail the job over it.
+          git diff --cached --quiet || git commit -m "badges: tests=$TEST_OUTCOME coverage=${COVERAGE:-n/a}"
           git push -f origin badges

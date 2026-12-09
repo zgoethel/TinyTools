@@ -11,10 +11,14 @@
   --bs-body-bg: var(--tt-paper);
   --bs-body-bg-rgb: 251, 250, 248; /* .bg-body reads the RGB triple, not the hex */
   --bs-body-color: var(--tt-ink);
-  --bs-card-bg: #fff;
   --bs-link-color: var(--tt-accent);
   --bs-link-hover-color: var(--tt-accent-deep);
+  /* Bootstrap 5.3's base `a` rule reads the -rgb triples, not the hex vars —
+     override both families or plain anchors stay template-blue. */
+  --bs-link-color-rgb: 62, 110, 100;
+  --bs-link-hover-color-rgb: 53, 96, 90;
   --bs-emphasis-color: var(--tt-ink);
+  --bs-emphasis-color-rgb: 36, 49, 46;
 }
 
 @font-face {
@@ -112,4 +116,23 @@ body {
 .converter-card .card-text {
   font-size: 0.8rem;
   font-weight: 600;
+}
+
+/* Bootstrap bakes literal hexes into .btn-primary's --bs-btn-* variables,
+   so overriding --bs-primary alone does nothing — retarget the button vars. */
+.btn-primary {
+  --bs-btn-bg: var(--tt-accent);
+  --bs-btn-border-color: var(--tt-accent);
+  --bs-btn-hover-bg: var(--tt-accent-deep);
+  --bs-btn-hover-border-color: var(--tt-accent-deep);
+  --bs-btn-active-bg: var(--tt-accent-deep);
+  --bs-btn-active-border-color: var(--tt-accent-deep);
+  --bs-btn-disabled-bg: var(--tt-accent);
+  --bs-btn-disabled-border-color: var(--tt-accent);
+}
+
+/* .card re-declares --bs-card-bg from --bs-body-bg on the element itself,
+   so a :root override can't reach it; white cards keep the paper contrast. */
+.card {
+  --bs-card-bg: #fff;
 }

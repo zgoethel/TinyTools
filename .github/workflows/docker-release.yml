@@ -28,7 +28,10 @@ jobs:
         id: version
         run: |
           DATE=$(date -u +%Y.%m.%d)
+          # Peel lines (tagname^{}) must be filtered out — they'd poison the
+          # numeric sort and the arithmetic below.
           LAST=$(git ls-remote --tags origin "refs/tags/${DATE}.*" \
+            | grep -v '\^{}' \
             | sed 's|.*refs/tags/||' | awk -F. '{print $NF}' | sort -n | tail -1 || true)
           N=$(( ${LAST:-0} + 1 ))
           VERSION="${DATE}.${N}"
