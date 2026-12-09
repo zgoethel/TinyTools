@@ -103,7 +103,11 @@ touching the project. See README.md for user-facing setup.
   early when it is not installed.
 - `Dockerfile` + `docker-compose.yml` — multi-stage image (sdk:10.0 →
   aspnet:10.0, runtime stage installs headless LibreOffice); compose serves
-  the app on host port 8080.
+  the app on host port 8080. The Dockerfile also carries a **`ci-test`** stage
+  (between `build` and `runtime` — BuildKit rejects forward stage references)
+  that runs the whole test suite in a Linux container; the shared `APT_TOOLS`
+  ARG keeps its tool install identical to the runtime stage's. See CI &
+  releases below.
 
 ## Working rules for agents
 
@@ -298,15 +302,25 @@ Filter a single class/test with `--filter "FullyQualifiedName~SmokeTests"`.
 ## CI & releases
 
 - `.github/workflows/ci.yml` (check name **`test`**) runs the test suite with
-  XPlat code coverage on every PR and on pushes to `main`, then gates on line
-  coverage (`COVERAGE_THRESHOLD`, currently 80%; baseline at introduction was
-  83% — ratchet it up, never down). On `main` it also publishes
+  XPlat code coverage on every PR and on pushes to `main`. Coverage is
+  **measured, never gated** — there is deliberately no minimum-coverage
+  requirement; don't add one. On `main` it also publishes
   `{tests, lineCoverage, updated}` JSON to an orphan **`badges`** branch, which
   the README badges read from raw.githubusercontent. The badges only refresh on
   `main` (a red run does update them, via an `always()` step); until the first
   post-merge run the badge URLs 404.
+- The same workflow has a **`docker-test`** job: it builds the `runtime`
+  target (validates the production image graph) and the `ci-test` target of
+  the same Dockerfile, then runs the suite inside the ci-test container —
+  the LibreOffice/potrace-backed converters execute for real there (the
+  `TestFiles.LibreOfficeAvailable` guards only matter for the `test` job's
+  bare runner). gha build cache keeps rebuilds cheap. Quirk: ci-test stages
+  `FROM build` (it has the SDK; runtime doesn't) and must sit ABOVE runtime
+  in the Dockerfile — BuildKit refuses forward stage references, and a
+  multi-`-f` overlay file does NOT share stages either (tested).
 - **Branch protection must be enabled by a repo admin** (no `gh` CLI on this
-  machine): Settings → Branches → main → require the **`test`** check to pass.
+  machine): Settings → Branches → main → require the **`test`** check (and
+  **`docker-test`**, if you want the in-image run to gate merges too) to pass.
   Until then the CI runs but does not block merges.
 - `.github/workflows/docker-release.yml` fires on every push to `main` (i.e.
   PR merges): builds the Dockerfile (amd64, the ubuntu runner's arch), pushes

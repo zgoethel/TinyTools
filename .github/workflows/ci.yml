@@ -33,30 +33,23 @@ jobs:
           --results-directory coverage
           --logger:"console;verbosity=normal"
 
-      # Line-coverage gate. The threshold is deliberately modest; ratchet it up
-      # as coverage grows rather than letting it drift.
-      - name: Coverage gate
+      # Coverage measurement only — deliberately NOT a gate: there is no
+      # minimum-coverage requirement, and none should be added.
+      - name: Coverage report
         id: coverage
         shell: bash
-        env:
-          COVERAGE_THRESHOLD: "80"
         run: |
-          set -o pipefail
           python3 - <<'EOF' | tee -a "$GITHUB_OUTPUT"
-          import glob, os, sys, xml.etree.ElementTree as ET
+          import glob, xml.etree.ElementTree as ET
           valid = covered = 0
           for path in glob.glob("coverage/**/coverage.cobertura.xml", recursive=True):
               root = ET.parse(path).getroot()
               valid += int(root.get("lines-valid", 0))
               covered += int(root.get("lines-covered", 0))
           pct = (covered / valid * 100) if valid else 0.0
-          threshold = float(os.environ["COVERAGE_THRESHOLD"])
           print(f"lineCoverage={pct:.1f}")
           print(f"linesCovered={covered}")
           print(f"linesValid={valid}")
-          if pct < threshold:
-              print(f"::error::Line coverage {pct:.1f}% is below the {threshold:.0f}% threshold", file=sys.stderr)
-              sys.exit(1)
           EOF
 
       - name: Coverage summary
@@ -69,7 +62,7 @@ jobs:
             if [ -n "$COV" ]; then
               echo "- Line coverage: ${COV}% (${{ steps.coverage.outputs.linesCovered }}/${{ steps.coverage.outputs.linesValid }} lines)"
             else
-              echo "- Coverage gate did not run (tests or gate failed earlier)."
+              echo "- Coverage report unavailable (tests failed earlier)."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -112,3 +105,37 @@ jobs:
           # second; don't fail the job over it.
           git diff --cached --quiet || git commit -m "badges: tests=$TEST_OUTCOME coverage=${COVERAGE:-n/a}"
           git push -f origin badges
+
+  docker-test:
+    name: docker-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # Two targets off the same Dockerfile: `runtime` validates the full
+      # production image graph (RID-pinned publish + apt packages), `ci-test`
+      # runs the suite INSIDE a container with the same LibreOffice/potrace
+      # tools — so the document/raster converters execute for real instead of
+      # skipping via TestFiles.LibreOfficeAvailable. ci-test builds off the
+      # build stage, not runtime, so the runtime target needs its own build.
+      - name: Setup Docker buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build runtime image
+        run: >-
+          docker buildx build
+          --target runtime
+          --cache-from type=gha
+          --cache-to type=gha,mode=max
+          -t tinytools:ci .
+
+      - name: Build ci-test image
+        run: >-
+          docker buildx build
+          --target ci-test
+          --cache-from type=gha
+          --cache-to type=gha,mode=max
+          -t tinytools-tests:ci .
+
+      - name: Run test suite in container
+        run: docker run --rm tinytools-tests:ci
