@@ -40,7 +40,7 @@ public class HomePageCardTests
         var card = CreateModel().ConversionCards.First(c => c.Url == "/converter/docx/doc");
 
         Assert.Equal("Document", card.Title);
-        Assert.Equal("DOCX/DOC/ODT/RTF/TXT", card.Description);
+        Assert.Equal(".docx/.doc/.odt/.rtf/.txt", card.Description);
     }
 
     [Fact]
@@ -49,6 +49,6 @@ public class HomePageCardTests
         var card = CreateModel().ConversionCards.First(c => c.Url == "/converter/docx/pdf");
 
         Assert.Equal("Document \u2192 PDF", card.Title);
-        Assert.Equal("DOCX/DOC/ODT/RTF/TXT \u2192 PDF", card.Description);
+        Assert.Equal(".docx/.doc/.odt/.rtf/.txt \u2192 .pdf", card.Description);
     }
 }

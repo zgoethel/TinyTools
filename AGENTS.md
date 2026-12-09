@@ -22,7 +22,10 @@ touching the project. See README.md for user-facing setup.
   concrete pair used by the home-page card links.
   `ConversionRegistry.ExtensionIndex` maps every source-format extension
   (aliases included) to its format id — the client-side detection data for
-  the `/converter` landing page. `IConverter` implementations live in
+  the `/converter` landing page. Format extensions are lowercase and
+  dot-prefixed by convention; home-page tile descriptions render them
+  directly (".pdf → .docx", families as ".docx/.doc/… → .pdf").
+  `IConverter` implementations live in
   `Tools/Converters/`:
   `RasterToolkit` is the shared Magick.NET decode/encode plumbing (with the
   pixel-budget guard), `DocumentTranscodeConverter` handles every
