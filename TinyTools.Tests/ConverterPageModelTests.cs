@@ -61,11 +61,33 @@ public class ConverterPageModelTests
     }
 
     [Fact]
-    public void GetWithoutFormatsLandsOnDefaultPair()
+    public void GetWithoutFormatsRendersUniversalLandingPage()
     {
-        var result = CreateModel().OnGet(null, null);
+        var model = CreateModel();
 
-        Assert.Equal("/converter/docx/pdf", Assert.IsType<RedirectResult>(result).Url);
+        var result = model.OnGet(null, null);
+
+        Assert.Equal("PageResult", result.GetType().Name);
+        Assert.Null(model.From);
+        Assert.Null(model.Route);
+        Assert.NotNull(model.Controls);
+        // Client-side detection data: extension → source id, and id → display
+        // name for rebuilding the "to" dropdown without a page load.
+        Assert.Equal(Formats.Docx.Id, model.Controls.Extensions[".docx"]);
+        Assert.Equal(Formats.Jpeg.Id, model.Controls.Extensions[".jpeg"]);
+        Assert.Equal(Formats.Jpeg.DisplayName, model.Controls.Names[Formats.Jpeg.Id]);
+    }
+
+    [Fact]
+    public void LandingPageAcceptsEverySourceExtension()
+    {
+        var model = CreateModel();
+        model.OnGet(null, null);
+
+        Assert.Contains(".png", model.LandingAccept);
+        Assert.Contains(".jpeg", model.LandingAccept);
+        Assert.Contains(".md", model.LandingAccept); // txt alias
+        Assert.DoesNotContain(".ico", model.LandingAccept); // ICO is write-only, never a source
     }
 
     [Fact]

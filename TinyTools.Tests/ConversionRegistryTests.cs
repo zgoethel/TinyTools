@@ -49,7 +49,24 @@ public class ConversionRegistryTests
 
         Assert.NotNull(registry.Find("DOCX", "Pdf"));
         Assert.False(registry.CanConvert("docx", "zip"));
-        Assert.Equal(Formats.Pdf.Id, registry.DefaultRoute!.To.Id);
+    }
+
+    [Fact]
+    public void ExtensionIndexCoversSourceFormatsIncludingAliases()
+    {
+        var registry = new ConversionRegistry([
+            Route(Formats.Docx, Formats.Pdf),
+            Route(Formats.Jpeg, Formats.Png),
+        ]);
+
+        var index = registry.ExtensionIndex;
+        // Keys are stored lowercase: the JS copy is a case-sensitive object.
+        Assert.All(index.Keys, k => Assert.Equal(k, k.ToLowerInvariant()));
+        Assert.Equal(Formats.Docx.Id, index[".docx"]);
+        Assert.Equal(Formats.Jpeg.Id, index[".jpeg"]); // alias
+        Assert.Equal(Formats.Jpeg.Id, index[".jpe"]);  // alias
+        Assert.Equal(Formats.Jpeg.Id, index[".JPEG"]); // case-insensitive lookup
+        Assert.False(index.ContainsKey(".pdf"));       // target-only format is not a source
     }
 
     [Fact]

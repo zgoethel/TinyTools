@@ -60,11 +60,15 @@ Available conversions (home page lists them; all live under `/converter/{from}/{
 | SVG → raster | Svg.Skia (in-process) | huge viewports are scaled down to `ImageMaxPixels` instead of rejected; SVG `<text>` only renders with fonts installed on the host |
 | raster → SVG | potrace subprocess | color vectorization: uploads are quantized to ≤12 flat color layers, each traced by its own potrace pass and stacked as filled paths (white stays background/transparent); fully achromatic images (grays included) keep the single-color monochrome trace; photos become posterized blobs. Needs `potrace` on the host (Ubuntu: `apt-get install potrace`, macOS: `brew install potrace`) |
 
-The UI at `/converter/**` has a shared header with a "from" dropdown (only
-formats that actually convert to something) and a "to" dropdown filtered to the
-compatible targets; a swap button appears when the reverse conversion exists.
-The body is a drag-and-drop file picker; converted results are offered as a
-download named after the input file.
+The `/converter` landing page has a universal drop zone: drop any supported
+file and the source format is detected automatically from the file name (e.g.
+`.jpeg` → JPEG, `.md` → TXT); your "to" choice only survives if it is still a
+valid target for the detected format. Alternatively pick both formats with the
+header dropdowns (only formats that actually convert to something appear as
+sources; the target list is filtered to compatible options; a swap button
+appears when the reverse conversion exists) — the `/converter/{from}/{to}`
+URLs stay as deep links. The body is a drag-and-drop file picker; converted
+results are offered as a download named after the input file.
 
 ### Converter settings (`appsettings.json`)
 

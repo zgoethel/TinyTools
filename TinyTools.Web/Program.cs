@@ -45,7 +45,6 @@ builder.Services.AddSingleton(sp => new ConversionRegistry(
     // ODT, RTF, TXT; self-pairs dropped) plus every document -> PDF export;
     // PDF stays outside the family like SVG does for images: parsing PDF
     // back is best-effort text only, hence the two explicit return routes.
-    // Registered first so /converter lands on docx -> pdf, the flagship pair.
     new ConversionRoute(Formats.Documents, Formats.Pdf, sp.GetRequiredService<DocumentTranscodeConverter>()),
     new ConversionRoute(Formats.Documents, Formats.Documents, sp.GetRequiredService<DocumentTranscodeConverter>()),
     new ConversionRoute(Formats.Pdf, Formats.Docx, sp.GetRequiredService<PdfToDocxConverter>()),

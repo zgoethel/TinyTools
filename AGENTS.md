@@ -19,8 +19,11 @@ touching the project. See README.md for user-facing setup.
   each instead of N×N pair routes); converters receive a
   `ConversionContext(From, To)` so one handler knows the concrete pair, and
   `ConversionRoute.RepresentativePair()` expands a family route to the
-  concrete pair used by the `/converter` landing redirect and home-page card
-  links. `IConverter` implementations live in `Tools/Converters/`:
+  concrete pair used by the home-page card links.
+  `ConversionRegistry.ExtensionIndex` maps every source-format extension
+  (aliases included) to its format id — the client-side detection data for
+  the `/converter` landing page. `IConverter` implementations live in
+  `Tools/Converters/`:
   `RasterToolkit` is the shared Magick.NET decode/encode plumbing (with the
   pixel-budget guard), `DocumentTranscodeConverter` handles every
   doc/docx/odt/rtf/txt pair plus →PDF via `LibreOfficeRunner` (headless
@@ -37,6 +40,17 @@ touching the project. See README.md for user-facing setup.
   `Pages/Shared/_ConverterLayout.cshtml` + `_ConverterControls.cshtml` (the
   layout reads the page model's `Controls` snapshot), with client behaviour in
   `wwwroot/js/converter.js` (reads the `#converterData` JSON block).
+  `/converter` with no `from` renders a universal landing page (no more
+  redirect to a default pair): dropping a file detects the source format from
+  its extension via `exts` in the JSON block, rebuilds the `to` dropdown from
+  `compat`/`names`, and aims the form at `/converter/{from}/{to}` — no
+  navigation, no re-upload; a chosen `to` only survives when it is still a
+  valid target for the detected `from`. Routed `/converter/{from}[/{to}]`
+  pages keep the server-rendered flow (dropdown changes navigate;
+  `/converter/{from}` with no target shows a prompt, no form). Quirk: the
+  landing form must keep `asp-page="/Converter/Index"` so the FormTagHelper
+  injects the antiforgery token — a plain `<form method="post">` gets 400 on
+  submit even though JS rewrites `form.action`.
 - `/resize` is NOT a conversion route (the registry has no X→X routes and
   `ConversionContext` carries no size params): `Pages/Resize/` +
   `Tools/Converters/ImageResizeService.cs` (singleton, its own
@@ -65,6 +79,8 @@ touching the project. See README.md for user-facing setup.
 
 ## Working rules for agents
 
+- **Feature branches are named `feat/feature-name`** (e.g.
+  `feat/auto-detect-from`), cut from `main`.
 - **Docs are part of the change.** Update AGENTS.md (layout, quirks, invariants,
   gaps) and README.md (user-facing behavior, artifact formats) in the same
   commit as the code they describe. Remove notes that become irrelevant — a
