@@ -27,9 +27,11 @@ public class IndexModel : PageModel
         var isGrouped = route.From is ConversionFamily || route.To is ConversionFamily;
         var fromLabel = Describe(route.From);
         var toLabel = Describe(route.To);
+        // Every card description reads "A → B": family cards list member
+        // names, concrete pairs their extensions (e.g. ".pdf → .docx").
         var description = isGrouped
             ? Join(fromLabel, toLabel)
-            : $"Convert a {from.Extension} file to {to.Extension}.";
+            : Join(from.Extension, to.Extension);
 
         return new ConversionCard(
             Join(route.From.DisplayName, route.To.DisplayName),

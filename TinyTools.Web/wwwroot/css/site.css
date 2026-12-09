@@ -62,3 +62,10 @@ body {
   font-weight: 600;
   margin-bottom: 0;
 }
+
+/* Home tiles: description text smaller and denser (bolder) than the
+   default card text, so the arrowed format lists read as metadata. */
+.converter-card .card-text {
+  font-size: 0.8rem;
+  font-weight: 600;
+}
