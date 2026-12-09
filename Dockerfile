@@ -25,8 +25,8 @@ RUN arch=$(dpkg --print-architecture | sed 's/^amd64$/x64/') \
  && dotnet publish TinyTools.Web/TinyTools.Web.csproj -c Release -o /app/publish --no-restore \
       -r linux-$arch --self-contained false
 
-# CI-only stage (built explicitly via --target ci-test by the docker-test job
-# in .github/workflows/ci.yml; never the default target, so production builds
+# CI-only stage (built explicitly via --target ci-test by the `test` job in
+# .github/workflows/ci.yml; never the default target, so production builds
 # and `docker compose up` never see it). Runs the full test suite inside a
 # Linux container with the same tools the runtime stage installs, so the
 # LibreOffice/potrace-backed converters execute for real instead of skipping

@@ -20,15 +20,53 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: 10.0.x
+      # The whole pipeline is Dockerized: the suite (and its coverage) runs
+      # inside the ci-test container, so the LibreOffice/potrace-backed
+      # converters execute for real and the coverage number is honest — no
+      # guard-skipped tests dragging it down. Slower than a bare runner
+      # (~minutes cold; gha build cache keeps rebuilds cheap).
+      - name: Setup Docker buildx
+        uses: docker/setup-buildx-action@v3
 
-      - name: Test + coverage
+      # Validate the production image graph (RID-pinned publish + apt tools).
+      - name: Build runtime image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          tags: tinytools:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # load: true is load-bearing — the buildx builder is a container, so
+      # without exporting the image into the runner's local daemon the
+      # `docker run` steps cannot see it ("pull access denied").
+      - name: Build ci-test image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: ci-test
+          tags: tinytools-tests:ci
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # The image's WORKDIR is /src; results land in /src/coverage, mounted
+      # out to the runner for parsing below. Entrypoint is overridden because
+      # the image's CMD runs the plain suite without coverage collection. The
+      # VSTEST env var disables an artifacts-directory permission check that
+      # fails inside containers (session dir inherits the container umask and
+      # isn't owner-only), which would otherwise exit the step 1 despite all
+      # tests passing and coverage being written.
+      - name: Test + coverage (in container)
         id: test
         run: >-
-          dotnet test TinyTools.slnx -c Release
+          docker run --rm
+          -e VSTEST_DISABLE_ARTIFACTS_DIRECTORY_VERIFICATION=1
+          -v "$PWD/coverage:/src/coverage"
+          --entrypoint dotnet
+          tinytools-tests:ci
+          test TinyTools.slnx -c Release --no-restore
           --collect:"XPlat Code Coverage"
           --results-directory coverage
           --logger:"console;verbosity=normal"
@@ -105,43 +143,3 @@ jobs:
           # second; don't fail the job over it.
           git diff --cached --quiet || git commit -m "badges: tests=$TEST_OUTCOME coverage=${COVERAGE:-n/a}"
           git push -f origin badges
-
-  docker-test:
-    name: docker-test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-
-      # Two targets off the same Dockerfile: `runtime` validates the full
-      # production image graph (RID-pinned publish + apt packages), `ci-test`
-      # runs the suite INSIDE a container with the same LibreOffice/potrace
-      # tools — so the document/raster converters execute for real instead of
-      # skipping via TestFiles.LibreOfficeAvailable. ci-test builds off the
-      # build stage, not runtime, so the runtime target needs its own build.
-      - name: Setup Docker buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build runtime image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          target: runtime
-          tags: tinytools:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      # load: true is load-bearing — the buildx builder is a container, so
-      # without exporting the image into the runner's local daemon the
-      # `docker run` below cannot see it (pull access denied).
-      - name: Build ci-test image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          target: ci-test
-          tags: tinytools-tests:ci
-          load: true
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Run test suite in container
-        run: docker run --rm tinytools-tests:ci
