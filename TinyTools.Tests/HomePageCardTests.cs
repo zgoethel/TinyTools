@@ -51,4 +51,22 @@ public class HomePageCardTests
         Assert.Equal("Document \u2192 PDF", card.Title);
         Assert.Equal(".docx/.doc/.odt/.rtf/.txt \u2192 .pdf", card.Description);
     }
+
+    [Fact]
+    public void DisabledRouteGetsNoHomeCard()
+    {
+        // Soft-disabled routes stay registered but must not surface as tiles.
+        var registry = new ConversionRegistry([
+            new ConversionRoute(
+                Formats.Documents, Formats.Pdf,
+                new DocumentTranscodeConverter(new LibreOfficeRunner(new ConverterSettings()))),
+            new ConversionRoute(
+                Formats.Pdf, Formats.Docx,
+                new PdfToDocxConverter(new ConverterSettings())) { Disabled = true },
+        ]);
+
+        Assert.DoesNotContain(
+            new IndexModel(registry).ConversionCards,
+            c => c.Url == "/converter/pdf/docx");
+    }
 }

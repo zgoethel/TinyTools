@@ -30,6 +30,18 @@ public class IndexModel : PageModel
         ? _registry.Find(From.Id, To.Id)
         : null;
 
+    /// <summary>
+    /// Heading/tab label for the source side: the family name ("Image",
+    /// "Document") when the routed format belongs to one, otherwise the
+    /// format's own name, and "a file" on the landing page. Concrete
+    /// formats are deliberately not shown — a routed pair is only a
+    /// starting point and the visitor has not picked a format yet, and
+    /// converter.js never rewrites the heading as the selection changes.
+    /// </summary>
+    public string SourceLabel => From is null
+        ? "a file"
+        : _registry.FamilyFor(From)?.DisplayName ?? From.DisplayName;
+
     public long MaxUploadBytes => _settings.MaxUploadBytes;
 
     /// <summary>
@@ -40,7 +52,7 @@ public class IndexModel : PageModel
         .SelectMany(f => f.AcceptExtensions)
         .Distinct(StringComparer.OrdinalIgnoreCase));
 
-    /// <summary>Snapshot for the shared two-dropdown header, set whenever the page renders.</summary>
+    /// <summary>Page snapshot (target dropdown + client detection data), set whenever the page renders.</summary>
     public ConverterControls? Controls { get; private set; }
 
     public IActionResult OnGet(string? from, string? to)
@@ -82,13 +94,11 @@ public class IndexModel : PageModel
         return Page();
     }
 
-    /// <summary>Shared dropdown header data for this page.</summary>
+    /// <summary>Snapshot for the page: target dropdown + client data.</summary>
     private ConverterControls BuildControls() => new(
-        _registry.SourceFormats,
         From is null ? [] : _registry.TargetsFor(From.Id),
         From?.Id,
         To?.Id,
-        From is not null && To is not null && _registry.CanSwap(From.Id, To.Id),
         _registry.CompatibilityMap,
         _registry.AllFormats.ToDictionary(f => f.Id, f => f.DisplayName, StringComparer.OrdinalIgnoreCase),
         _registry.ExtensionIndex,

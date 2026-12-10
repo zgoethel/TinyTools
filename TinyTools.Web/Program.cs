@@ -45,10 +45,13 @@ builder.Services.AddSingleton(sp => new ConversionRegistry(
     // ODT, RTF, TXT; self-pairs dropped) plus every document -> PDF export;
     // PDF stays outside the family like SVG does for images: parsing PDF
     // back is best-effort text only, hence the two explicit return routes.
+    // The return routes are soft-disabled (Disabled = true): the converters
+    // and their registrations stay wired, but the pairs are hidden from the
+    // UI and rejected until the flag is flipped back deliberately.
     new ConversionRoute(Formats.Documents, Formats.Pdf, sp.GetRequiredService<DocumentTranscodeConverter>()),
     new ConversionRoute(Formats.Documents, Formats.Documents, sp.GetRequiredService<DocumentTranscodeConverter>()),
-    new ConversionRoute(Formats.Pdf, Formats.Docx, sp.GetRequiredService<PdfToDocxConverter>()),
-    new ConversionRoute(Formats.Pdf, Formats.Txt, sp.GetRequiredService<PdfToTextConverter>()),
+    new ConversionRoute(Formats.Pdf, Formats.Docx, sp.GetRequiredService<PdfToDocxConverter>()) { Disabled = true },
+    new ConversionRoute(Formats.Pdf, Formats.Txt, sp.GetRequiredService<PdfToTextConverter>()) { Disabled = true },
     // One family route covers every raster x raster pair (self-pairs like
     // PNG -> PNG are dropped by the registry); SVG gets its own one-way pair.
     new ConversionRoute(Formats.RasterImages, Formats.RasterImages, sp.GetRequiredService<ImageTranscodeConverter>()),

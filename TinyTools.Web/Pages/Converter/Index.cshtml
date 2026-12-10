@@ -2,25 +2,30 @@
 @model TinyTools.Web.Pages.Converter.IndexModel
 @{
     Layout = "_ConverterLayout";
-    ViewData["Title"] = Model.Route is null
+    // The heading and tab title are static per page state and name the
+    // source FAMILY, not concrete formats: a routed pair is only a
+    // starting point, so nothing here (or in converter.js) reveals or
+    // rewrites a format choice the visitor has not made yet.
+    ViewData["Title"] = Model.From is null
         ? "File converter"
-        : $"Convert {Model.From!.DisplayName} to {Model.To!.DisplayName}";
+        : $"Convert {Model.SourceLabel}";
 }
 
-<h1 class="page-title mb-3">
-    Convert @(Model.From?.DisplayName ?? "a file") @(Model.To is null ? "" : "to " + Model.To.DisplayName)
-</h1>
+<h1 class="page-title mb-3">Convert @Model.SourceLabel</h1>
 
 @* One universal form for every page state (landing, from-only, routed pair):
    the dropzone accepts any supported format and converter.js detects the
    source from the file name; a routed pair is only the initial pre-fill.
-   asp-page (with optional route values) makes the FormTagHelper inject the
-   antiforgery token and render the routed pair as the initial form action
-   until JS rewrites it. The button ships server-side disabled: conversion
-   requires JS (unchanged from before the detect-on-drop feature). *@
+   The source format has no dropdown of its own — it lives only in the
+   page script (seeded from the routed pair) — so the only manual choice is
+   the target. asp-page (with optional route values) makes the
+   FormTagHelper inject the antiforgery token and render the routed pair as
+   the initial form action until JS rewrites it. The button ships
+   server-side disabled: conversion requires JS (unchanged from before the
+   detect-on-drop feature). *@
 <p class="text-muted">
-    Drop a file below and the source format is detected automatically —
-    or pick formats with the dropdowns above.
+    Drop a file and its format is detected automatically — then choose what
+    to convert it to below.
 </p>
 <form id="convertForm" method="post" enctype="multipart/form-data" asp-page="/Converter/Index"
       asp-route-from="@(Model.From?.Id)" asp-route-to="@(Model.To?.Id)">
@@ -32,6 +37,16 @@
         <p id="fileSummary" class="file-summary d-none"></p>
     </div>
     <p id="detectedFormat" class="mt-3 mb-0 d-none"></p>
+    <div class="mt-3">
+        <label class="form-label" for="toSelect">Convert to</label>
+        <select class="form-select" id="toSelect">
+            <option value="">Select a target&hellip;</option>
+            @foreach (var format in Model.Controls!.Targets)
+            {
+                <option value="@format.Id" selected="@(format.Id == Model.To?.Id)">@format.DisplayName</option>
+            }
+        </select>
+    </div>
     <div class="d-grid gap-2 mt-3">
         <button type="submit" id="convertBtn" class="btn btn-primary" disabled>
             @(Model.To is null ? "Convert" : $"Convert to {Model.To.DisplayName}")

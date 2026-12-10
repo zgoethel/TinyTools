@@ -13,13 +13,22 @@ touching the project. See README.md for user-facing setup.
   ad-hoc h1–h6 utility sizing classes.
 - `TinyTools.Web/Tools/` — converter core, all plain C# (no MVC references):
   `ConversionRegistry` is the centralized from→to mapping (it drives both the
-  `/converter` dropdowns and the POST handlers); route endpoints are either a
+  `/converter` UI and the POST handlers); route endpoints are either a
   concrete `ConversionFormat` or a `ConversionFamily` of interchangeable
   formats (raster⇄raster and document⇄document are ONE family route
   each instead of N×N pair routes); converters receive a
   `ConversionContext(From, To)` so one handler knows the concrete pair, and
   `ConversionRoute.RepresentativePair()` expands a family route to the
-  concrete pair used by the home-page card links.
+  concrete pair used by the home-page card links. A route can be
+  **soft-disabled** with `ConversionRoute.Disabled`: it stays registered
+  (converter code and duplicate/self-pair validation intact) but is excluded
+  from `Routes`/`AllFormats` and every source/target query and `Find`, so it
+  is invisible to the UI and rejected on POST — flip the flag back to
+  re-offer it. The PDF→DOCX and PDF→TXT return routes are currently
+  soft-disabled this way (the converters stay wired).
+  `ConversionRegistry.FamilyFor` maps a format to the family that covers
+  it on some offered route's **from**-side (null when it stands alone) —
+  the family-level label behind the /converter heading.
   `ConversionRegistry.ExtensionIndex` maps every source-format extension
   (aliases included) to its format id — the client-side detection data for
   `/converter` pages. Format extensions are lowercase and
@@ -39,23 +48,34 @@ touching the project. See README.md for user-facing setup.
   `potrace` for raster→SVG;
   `ConverterSettings` binds the `Converter` section of appsettings.
 - `TinyTools.Web/Pages/Converter/` — one dynamic page, route
-  `{from?}/{to?}`; its shared header (two dropdowns + swap button) is
-  `Pages/Shared/_ConverterLayout.cshtml` + `_ConverterControls.cshtml` (the
-  layout reads the page model's `Controls` snapshot), with client behaviour in
-  `wwwroot/js/converter.js` (reads the `#converterData` JSON block).
+  `{from?}/{to?}`; layout is a dropzone on top with the "Convert to"
+  dropdown below it (both inside the universal form).
+  `_ConverterControls.cshtml` is gone — `_ConverterLayout.cshtml` renders
+  `@RenderBody()` + the `#converterData` JSON block + converter.js (the
+  layout reads the page model's `Controls` snapshot: target options + the
+  client-side detection data). The source format has NO dropdown: it is
+  memory-only in `wwwroot/js/converter.js` (the `fromFormat` variable),
+  seeded from the JSON block's `from` (the routed URL pre-fill) and then set
+  by drop detection; there is no swap button either.
   Every page state — landing (`/converter`, no `from`), from-only, and routed
   pairs — renders the SAME universal dropzone/form: dropping a file detects
   the source format from its extension via `exts` in the JSON block,
   rebuilds the `to` dropdown from `compat`/`names`, and re-aims the form at
   `/converter/{from}/{to}` — no navigation, no re-upload; a chosen `to` only
-  survives when it is still a valid target for the new `from`. Dropdown
-  changes and swap are client-side too; the routed URL (home tiles link to
-  representative pairs) is the initial pre-fill only and is never rewritten
-  in the address bar. The tag-helper-rendered action seeds the initial
-  submit URL until JS rewrites it, and the FormTagHelper injects the
-  antiforgery token; the submit button ships server-side disabled, so
-  conversion requires JS (as before this feature). Quirk: the form must keep
-  `asp-page="/Converter/Index"`
+  survives when it is still a valid target for the detected source. The
+  routed URL (home tiles link to representative pairs) is the initial
+  pre-fill only; as the selection changes the address bar mirrors the
+  on-screen pair via `history.replaceState` (format ids, no history
+  entries). The h1/tab title, in contrast, is **static** per page state and
+  names the source *family* — `IndexModel.SourceLabel` resolves the routed
+  format through `ConversionRegistry.FamilyFor` ("Convert Image",
+  "Convert Document"; landing = "Convert a file" / "File converter") — and
+  converter.js never rewrites it, so no concrete format is advertised
+  before the visitor picks one. The
+  tag-helper-rendered action seeds the initial submit URL until JS rewrites
+  it, and the FormTagHelper injects the antiforgery token; the submit button
+  ships server-side disabled, so conversion requires JS (as before this
+  feature). Quirk: the form must keep `asp-page="/Converter/Index"`
   so the FormTagHelper injects the antiforgery token — a plain
   `<form method="post">` gets 400 on submit even though JS rewrites
   `form.action`.
@@ -222,8 +242,8 @@ touching the project. See README.md for user-facing setup.
 - `ConversionRegistry` is the single source of truth for what can convert to
   what: adding a tool means a new `IConverter` + one `ConversionRoute` in
   `Program.cs` (against concrete formats or a `ConversionFamily`) — the
-  `/converter` dropdowns, swap button and home page cards all derive from it.
-  Never hardcode format lists in pages or JS.
+  `/converter` source detection, target dropdown and home page cards all
+  derive from it. Never hardcode format lists in pages or JS.
 - Image conversions must go through the pixel-budget check (`Converter:
   ImageMaxPixels`) before decoding; decoder pixel buffers are native
   allocations invisible to the GC, so a 1 GB upload can otherwise OOM the box.
@@ -241,10 +261,14 @@ touching the project. See README.md for user-facing setup.
 
 ## Known gaps (be honest about these in any work)
 
-- PDF→DOCX and PDF→TXT are best-effort text only: no images, tables,
-  two-column layout or OCR; scanned PDFs are rejected with a clear error.
-  Paragraphs are reconstructed heuristically (blank vertical gaps > 1.8× the
-  median glyph height split paragraphs; consecutive lines are joined).
+- PDF→DOCX and PDF→TXT are currently **soft-disabled** (`ConversionRoute.Disabled`
+  in `Program.cs`): the converters and their routes stay registered and tested,
+  but no home tile, dropdown option, or POST accepts them, and `.pdf` is no
+  longer a droppable source extension. When re-enabled they are best-effort
+  text only: no images, tables, two-column layout or OCR; scanned PDFs are
+  rejected with a clear error. Paragraphs are reconstructed heuristically
+  (blank vertical gaps > 1.8× the median glyph height split paragraphs;
+  consecutive lines are joined).
 - raster→SVG (potrace) is color layering, not true tracing: uploads are
   quantized to ≤12 flat colors (`RasterColorLayers.MaxColors`), one potrace
   run per color mask (serialized, with an overall budget = 3×

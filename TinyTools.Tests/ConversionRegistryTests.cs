@@ -29,20 +29,6 @@ public class ConversionRegistryTests
     }
 
     [Fact]
-    public void CanSwapReflectsReverseRoute()
-    {
-        var registry = new ConversionRegistry([
-            Route(Formats.Docx, Formats.Pdf),
-            Route(Formats.Pdf, Formats.Docx),
-        ]);
-
-        Assert.True(registry.CanConvert(Formats.Docx.Id, Formats.Pdf.Id));
-        Assert.True(registry.CanSwap(Formats.Docx.Id, Formats.Pdf.Id));
-        Assert.False(new ConversionRegistry([Route(Formats.Docx, Formats.Pdf)])
-            .CanSwap(Formats.Docx.Id, Formats.Pdf.Id));
-    }
-
-    [Fact]
     public void LookupsAreCaseInsensitiveAndUnknownIdsMiss()
     {
         var registry = new ConversionRegistry([Route(Formats.Docx, Formats.Pdf)]);
@@ -97,6 +83,49 @@ public class ConversionRegistryTests
         Assert.Equal([Formats.Docx.Id], map[Formats.Pdf.Id]);
     }
 
+    [Fact]
+    public void DisabledRoutesAreHiddenFromEverySurface()
+    {
+        // docx -> pdf stays offered while pdf -> docx is soft-disabled: PDF
+        // must vanish as a source (including from the extension index and
+        // the compat map) but remain a target of the enabled route.
+        var registry = new ConversionRegistry([
+            Route(Formats.Docx, Formats.Pdf),
+            new ConversionRoute(
+                Formats.Pdf, Formats.Docx,
+                new PdfToDocxConverter(new ConverterSettings())) { Disabled = true },
+        ]);
+
+        Assert.Single(registry.Routes); // only the enabled route is offered
+        Assert.Equal([Formats.Docx.Id], registry.SourceFormats.Select(f => f.Id));
+        Assert.Empty(registry.TargetsFor(Formats.Pdf.Id));
+        Assert.Contains(Formats.Pdf.Id, registry.TargetsFor(Formats.Docx.Id).Select(f => f.Id));
+        Assert.False(registry.CompatibilityMap.ContainsKey(Formats.Pdf.Id));
+        Assert.False(registry.ExtensionIndex.ContainsKey(".pdf")); // no source, no detection entry
+        Assert.Null(registry.Find("pdf", "docx")); // lookups and POSTs reject it
+        Assert.NotNull(registry.Find("docx", "pdf"));
+    }
+
+    [Fact]
+    public void DisabledRoutesStillParticipateInRegistrationValidation()
+    {
+        // Validation runs against every registered route, disabled ones
+        // included: flipping Disabled back on must never expose a duplicate
+        // or degenerate pair.
+        Assert.Throws<ArgumentException>(() => new ConversionRegistry([
+            Route(Formats.Docx, Formats.Pdf),
+            new ConversionRoute(
+                Formats.Docx, Formats.Pdf,
+                new PdfToDocxConverter(new ConverterSettings())) { Disabled = true },
+        ]));
+
+        Assert.Throws<ArgumentException>(() => new ConversionRegistry([
+            new ConversionRoute(
+                Format("zip"), Format("zip"),
+                new PdfToDocxConverter(new ConverterSettings())) { Disabled = true },
+        ]));
+    }
+
     private static ConversionRegistry ImageRegistry() => new([
         new ConversionRoute(Formats.RasterImages, Formats.RasterImages, new PdfToDocxConverter(new ConverterSettings())),
         new ConversionRoute(Formats.Svg, Formats.RasterImages, new PdfToDocxConverter(new ConverterSettings())),
@@ -125,9 +154,20 @@ public class ConversionRegistryTests
         Assert.NotNull(registry.Find("tiff", "jpg"));
         Assert.NotNull(registry.Find("svg", "bmp"));
         Assert.NotNull(registry.Find("bmp", "svg"));
-        Assert.True(registry.CanSwap(Formats.Svg.Id, Formats.Png.Id));
+        Assert.NotNull(registry.Find(Formats.Png.Id, Formats.Svg.Id));
         Assert.False(registry.CanConvert(Formats.Png.Id, Formats.Png.Id));
         Assert.Contains(Formats.Svg.Id, registry.CompatibilityMap[Formats.Jpeg.Id]);
+    }
+
+    [Fact]
+    public void FamilyForFindsMemberFamiliesAndMissesStandaloneFormats()
+    {
+        var registry = ImageRegistry();
+
+        // The heading names the family, not the concrete format.
+        Assert.Equal(Formats.RasterImages, registry.FamilyFor(Formats.Png));
+        Assert.Equal(Formats.RasterImages, registry.FamilyFor(Formats.Tiff));
+        Assert.Null(registry.FamilyFor(Formats.Svg)); // standalone: no family route covers it
     }
 
     [Fact]
