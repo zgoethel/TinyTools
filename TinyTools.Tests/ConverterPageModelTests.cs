@@ -11,8 +11,9 @@ using TinyTools.Web.Tools.Converters;
 namespace TinyTools.Tests;
 
 /// <summary>
-/// Covers the /converter page model: route normalization (redirect rules that
-/// keep the dropdown contract) and upload validation.
+/// Covers the /converter page model: route normalization (redirect rules
+/// that keep the client-side detection/compat contract honest), the
+/// family-level heading label, and upload validation.
 /// </summary>
 public class ConverterPageModelTests
 {
@@ -140,7 +141,67 @@ public class ConverterPageModelTests
         var result = model.OnGet("png", "jpg");
         Assert.Equal("PageResult", result.GetType().Name);
         Assert.NotNull(model.Route);
-        Assert.True(model.Controls!.CanSwap); // jpg -> png exists too
+        // The client data carries the compat map the "to" dropdown rebuilds from.
+        Assert.Contains(Formats.Jpeg.Id, model.Controls!.Compat[Formats.Png.Id]);
+    }
+
+    [Fact]
+    public void SourceLabelNamesTheFamilyNotTheConcreteFormat()
+    {
+        // The heading/tab title stay family-level: a routed pair is only a
+        // starting point, so no concrete format is shown before the visitor
+        // picks one (and converter.js never rewrites the label afterwards).
+        var model = CreateModel();
+
+        Assert.Equal("a file", model.SourceLabel); // landing: nothing chosen yet
+        model.OnGet("png", "jpg");
+        Assert.Equal("Image", model.SourceLabel);  // family label, not "PNG"
+        // The client-side heading rewrite uses the same family map: members
+        // are keyed by id, standalone formats (SVG) are absent so the script
+        // falls back to their own display name.
+        Assert.Equal("Image", model.Controls!.Families[Formats.Png.Id]);
+        Assert.Equal("Document", model.Controls.Families[Formats.Docx.Id]);
+        Assert.False(model.Controls.Families.ContainsKey(Formats.Svg.Id));
+        model.OnGet("docx", null);
+        Assert.Equal("Document", model.SourceLabel);
+        model.OnGet("svg", null);
+        Assert.Equal("SVG", model.SourceLabel);    // standalone: no family, own name
+    }
+
+    [Fact]
+    public async Task SoftDisabledPdfRoutesAreInvisibleToThePage()
+    {
+        // Mirrors the production wiring: the PDF return routes stay
+        // registered but soft-disabled, while document -> PDF is offered.
+        var settings = new ConverterSettings();
+        var registry = new ConversionRegistry([
+            new ConversionRoute(
+                Formats.Documents, Formats.Pdf,
+                new DocumentTranscodeConverter(new LibreOfficeRunner(settings))),
+            new ConversionRoute(Formats.Pdf, Formats.Docx, new PdfToDocxConverter(settings)) { Disabled = true },
+            new ConversionRoute(Formats.Pdf, Formats.Txt, new PdfToTextConverter(settings)) { Disabled = true },
+        ]);
+        var model = new IndexModel(registry, settings, NullLogger<IndexModel>.Instance)
+        {
+            PageContext = new PageContext(
+                new ActionContext(new DefaultHttpContext(), new RouteData(), new ActionDescriptor())),
+        };
+
+        // PDF is no longer a source format: deep links restart at the landing
+        // page instead of rendering the disabled pair.
+        Assert.Equal("/converter", Assert.IsType<RedirectResult>(model.OnGet("pdf", "docx")).Url);
+
+        // A hand-crafted POST never reaches the disabled converters.
+        Assert.Equal(400,
+            Assert.IsType<BadRequestObjectResult>(await model.OnPostAsync("pdf", "docx", null)).StatusCode);
+
+        // The document -> PDF export is unaffected, and PDF stays a target.
+        Assert.Equal("PageResult", model.OnGet("docx", null).GetType().Name);
+        Assert.Contains(Formats.Pdf.Id, model.Controls!.Targets.Select(f => f.Id));
+
+        // .pdf is not a source anymore, so it never appears in the accept=
+        // list the dropzone renders.
+        Assert.DoesNotContain(".pdf", model.AllSourceExtensions.Split(','));
     }
 
     [Fact]

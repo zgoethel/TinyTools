@@ -30,6 +30,20 @@ public class IndexModel : PageModel
         ? _registry.Find(From.Id, To.Id)
         : null;
 
+    /// <summary>
+    /// Heading/tab label for the source side: the family name ("Image",
+    /// "Document") when the routed format belongs to one, otherwise the
+    /// format's own name, and "a file" on the landing page. Concrete
+    /// formats are deliberately not shown — a routed pair is only a
+    /// starting point. This is the INITIAL render: when drop detection
+    /// replaces the in-memory source, converter.js rewrites the heading
+    /// and tab title to the new source's family label (same rule, using
+    /// the `families` map in the page's JSON block).
+    /// </summary>
+    public string SourceLabel => From is null
+        ? "a file"
+        : _registry.FamilyFor(From)?.DisplayName ?? From.DisplayName;
+
     public long MaxUploadBytes => _settings.MaxUploadBytes;
 
     /// <summary>
@@ -40,7 +54,7 @@ public class IndexModel : PageModel
         .SelectMany(f => f.AcceptExtensions)
         .Distinct(StringComparer.OrdinalIgnoreCase));
 
-    /// <summary>Snapshot for the shared two-dropdown header, set whenever the page renders.</summary>
+    /// <summary>Page snapshot (target dropdown + client detection data), set whenever the page renders.</summary>
     public ConverterControls? Controls { get; private set; }
 
     public IActionResult OnGet(string? from, string? to)
@@ -82,16 +96,21 @@ public class IndexModel : PageModel
         return Page();
     }
 
-    /// <summary>Shared dropdown header data for this page.</summary>
+    /// <summary>Snapshot for the page: target dropdown + client data.</summary>
     private ConverterControls BuildControls() => new(
-        _registry.SourceFormats,
         From is null ? [] : _registry.TargetsFor(From.Id),
         From?.Id,
         To?.Id,
-        From is not null && To is not null && _registry.CanSwap(From.Id, To.Id),
         _registry.CompatibilityMap,
         _registry.AllFormats.ToDictionary(f => f.Id, f => f.DisplayName, StringComparer.OrdinalIgnoreCase),
         _registry.ExtensionIndex,
+        // Family labels for the heading, keyed by format id; standalone
+        // formats (SVG, PDF, ICO) are absent and the script falls back to
+        // their own display name — the same rule as SourceLabel.
+        _registry.AllFormats
+            .Select(f => (Format: f, Family: _registry.FamilyFor(f)))
+            .Where(x => x.Family is not null)
+            .ToDictionary(x => x.Format.Id, x => x.Family!.DisplayName, StringComparer.OrdinalIgnoreCase),
         _settings.MaxUploadBytes);
 
     public async Task<IActionResult> OnPostAsync(string? from, string? to, IFormFile? file)

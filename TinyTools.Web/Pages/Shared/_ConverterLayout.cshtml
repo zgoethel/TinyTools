@@ -1,12 +1,32 @@
 @using TinyTools.Web.Pages.Converter
+@using System.Text.Json
 @{
     Layout = "_Layout";
 }
 @{
     var model = ViewData.Model as IndexModel
         ?? throw new InvalidOperationException("_ConverterLayout can only be used by /converter page models.");
+    var controls = model.Controls
+        ?? throw new InvalidOperationException("Converter page model did not provide Controls.");
 }
-@await Html.PartialAsync("_ConverterControls", model.Controls
-    ?? throw new InvalidOperationException("Converter page model did not provide Controls."))
 @RenderBody()
+
+@* Client-side conversion data (consumed by wwwroot/js/converter.js). The
+   source format is not rendered as a dropdown: it is memory-only in the
+   script, seeded from `from` (the routed URL pre-fill) and then set by
+   drop detection via `exts`. Safe inside a <script> tag: every value is a
+   registry constant/PathBase, and System.Text.Json's default encoder
+   escapes < and > (\u003C/\u003E) anyway. *@
+<script type="application/json" id="converterData">
+@Html.Raw(JsonSerializer.Serialize(new
+{
+    compat = controls.Compat,
+    root = ViewContext.HttpContext.Request.PathBase.ToString().TrimEnd('/') + "/converter",
+    names = controls.Names,
+    exts = controls.Extensions,
+    families = controls.Families,
+    from = controls.From,
+    maxBytes = controls.MaxUploadBytes,
+}))
+</script>
 <script src="~/js/converter.js" asp-append-version="true"></script>

@@ -111,6 +111,13 @@ body {
   margin-bottom: 0;
 }
 
+/* Tool pages (/resize): one tidy form column — every control (and the
+   result alerts) shares the same edges, instead of a grab-bag of inline
+   max-widths. Keep new tool forms in this column too. */
+.tool-form {
+  max-width: 34rem;
+}
+
 /* Home tiles: description text smaller and denser (bolder) than the
    default card text, so the arrowed format lists read as metadata. */
 .converter-card .card-text {

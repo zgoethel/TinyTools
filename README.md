@@ -63,8 +63,6 @@ the suite passes on a bare SDK machine.
 - **Solution format:** `.slnx` (the XML solution format introduced with .NET 10;
   requires SDK 10+ or a recent Visual Studio)
 - **Storage/DB:** none — tools are stateless converters
-- **Fonts:** Space Grotesk (titles) + Source Sans 3 (body), self-hosted OFL
-  woff2 subsets in `TinyTools.Web/wwwroot/fonts` — no third-party font CDNs
 
 ## Docker image
 
@@ -83,21 +81,14 @@ Available conversions (home page lists them; all live under `/converter/{from}/{
 |---|---|---|
 | document ⇄ document (DOCX, DOC, ODT, RTF, TXT) | headless LibreOffice | one route covers every member pair; TXT is lossy both directions (formatting collapses going out, long lines get wrapped coming in); TXT also accepts `.md`, `.text`, `.log`, `.asc` uploads |
 | document → PDF | headless LibreOffice | requires LibreOffice on the host (macOS: `brew install --cask libreoffice`); the app auto-probes `/Applications/LibreOffice.app/...`, PATH and standard Linux locations |
-| PDF → DOCX / TXT | PdfPig + Open XML (in-process) | best-effort: re-extracts text into paragraphs; images, tables, multi-column layouts and scanned (OCR) PDFs are not preserved/supported |
 | raster → raster (PNG, JPEG, WebP, GIF, BMP, TIFF) | Magick.NET (in-process) | one route covers every member pair; animated GIFs stay animated when the target is GIF (otherwise all frames flatten onto white); transparent sources are composited onto white for JPEG/BMP/TIFF |
 | SVG → raster | Svg.Skia (in-process) | huge viewports are scaled down to `ImageMaxPixels` instead of rejected; SVG `<text>` only renders with fonts installed on the host |
-| raster → SVG | potrace subprocess | color vectorization: uploads are quantized to ≤12 flat color layers, each traced by its own potrace pass and stacked as filled paths (white stays background/transparent); fully achromatic images (grays included) keep the single-color monochrome trace; photos become posterized blobs. Needs `potrace` on the host (Ubuntu: `apt-get install potrace`, macOS: `brew install potrace`) |
+| raster → SVG | potrace subprocess | color vectorization: uploads are quantized to ≤12 flat color layers, each traced by its own potrace pass and stacked as filled paths; photos become posterized blobs. Needs `potrace` on the host (Ubuntu: `apt-get install potrace`, macOS: `brew install potrace`) |
 
-Every `/converter` page — including the ones home tiles and deep links open
-with a pre-filled pair — has the same universal drop zone: drop any supported
-file and the source format is detected automatically from the file name (e.g.
-`.jpeg` → JPEG, `.md` → TXT), so a pre-filled pair is just a starting point;
-your "to" choice only survives if it is still a valid target for the detected
-format. Formats can also be picked with the header dropdowns (only formats
-that actually convert to something appear as sources; the target list is
-filtered to compatible options; a swap button appears when the reverse
-conversion exists). The `/converter/{from}/{to}` URLs stay as deep links.
-Converted results are offered as a download named after the input file.
+The PDF → DOCX / TXT return routes are currently **soft-disabled** due to lackluster results; the
+converters (PdfPig + Open XML, in-process) and their registrations stay in
+the code behind a registry flag, but no home tile, conversion option, or
+endpoint offers them at this time.
 
 ### Converter settings (`appsettings.json`)
 
@@ -125,8 +116,9 @@ Converted results are offered as a download named after the input file.
 - `ImageMaxPixels` — decompression-bomb guard for image conversions: the max
   total pixels (all frames counted) an upload may expand to (default 50 MP).
   SVG→raster scales huge viewports down to this budget instead of failing.
-- `PdfMaxPages` — page-count guard for the PDF return routes: PDFs with more
-  pages than this are rejected before parsing (default 1000).
+- `PdfMaxPages` — page-count guard for the PDF return routes (currently
+  soft-disabled): PDFs with more pages than this are rejected before parsing
+  (default 1000).
 
 ## Image resize (`/resize`)
 
