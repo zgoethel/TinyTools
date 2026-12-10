@@ -107,7 +107,11 @@ touching the project. See README.md for user-facing setup.
   Percent and FileSize modes; output formats come from `Formats.ResizeTargets`,
   input accepts any raster ImageMagick identifies (ICO is write-only — see
   quirks), client behaviour in
-  `wwwroot/js/resize.js`. FileSize mode means "at most": an upload already
+  `wwwroot/js/resize.js`. Layout: the form + result alerts sit in the
+  shared `.tool-form` column (`site.css`, max-width 34rem) so every control
+  shares the same edges; the mode radios are real `input[name="mode"]`
+  radios styled as a `btn-group` segmented control (`btn-check`), which
+  resize.js drives unchanged. FileSize mode means "at most": an upload already
   under the maximum (with format unchanged) is returned byte-identical
   (no-op); otherwise it searches quality (jpg/webp only) then scale (longest
   side never below 16px), stripping metadata. The JS probes the picked image
