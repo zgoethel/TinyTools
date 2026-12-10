@@ -2,16 +2,16 @@
 @model TinyTools.Web.Pages.Converter.IndexModel
 @{
     Layout = "_ConverterLayout";
-    // The heading and tab title are static per page state and name the
-    // source FAMILY, not concrete formats: a routed pair is only a
-    // starting point, so nothing here (or in converter.js) reveals or
-    // rewrites a format choice the visitor has not made yet.
+    // The heading and tab title name the source FAMILY, not concrete
+    // formats: a routed pair is only a starting point. This is the initial
+    // render — when drop detection changes the in-memory source,
+    // converter.js rewrites both to the new family label (see updateHeadings).
     ViewData["Title"] = Model.From is null
         ? "File converter"
         : $"Convert {Model.SourceLabel}";
 }
 
-<h1 class="page-title mb-3">Convert @Model.SourceLabel</h1>
+<h1 id="pageTitle" class="page-title mb-3">Convert @Model.SourceLabel</h1>
 
 @* One universal form for every page state (landing, from-only, routed pair):
    the dropzone accepts any supported format and converter.js detects the

@@ -35,8 +35,10 @@ public class IndexModel : PageModel
     /// "Document") when the routed format belongs to one, otherwise the
     /// format's own name, and "a file" on the landing page. Concrete
     /// formats are deliberately not shown — a routed pair is only a
-    /// starting point and the visitor has not picked a format yet, and
-    /// converter.js never rewrites the heading as the selection changes.
+    /// starting point. This is the INITIAL render: when drop detection
+    /// replaces the in-memory source, converter.js rewrites the heading
+    /// and tab title to the new source's family label (same rule, using
+    /// the `families` map in the page's JSON block).
     /// </summary>
     public string SourceLabel => From is null
         ? "a file"
@@ -102,6 +104,13 @@ public class IndexModel : PageModel
         _registry.CompatibilityMap,
         _registry.AllFormats.ToDictionary(f => f.Id, f => f.DisplayName, StringComparer.OrdinalIgnoreCase),
         _registry.ExtensionIndex,
+        // Family labels for the heading, keyed by format id; standalone
+        // formats (SVG, PDF, ICO) are absent and the script falls back to
+        // their own display name — the same rule as SourceLabel.
+        _registry.AllFormats
+            .Select(f => (Format: f, Family: _registry.FamilyFor(f)))
+            .Where(x => x.Family is not null)
+            .ToDictionary(x => x.Format.Id, x => x.Family!.DisplayName, StringComparer.OrdinalIgnoreCase),
         _settings.MaxUploadBytes);
 
     public async Task<IActionResult> OnPostAsync(string? from, string? to, IFormFile? file)

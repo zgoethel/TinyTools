@@ -66,12 +66,13 @@ touching the project. See README.md for user-facing setup.
   routed URL (home tiles link to representative pairs) is the initial
   pre-fill only; as the selection changes the address bar mirrors the
   on-screen pair via `history.replaceState` (format ids, no history
-  entries). The h1/tab title, in contrast, is **static** per page state and
-  names the source *family* — `IndexModel.SourceLabel` resolves the routed
-  format through `ConversionRegistry.FamilyFor` ("Convert Image",
-  "Convert Document"; landing = "Convert a file" / "File converter") — and
-  converter.js never rewrites it, so no concrete format is advertised
-  before the visitor picks one. The
+  entries). The h1/tab title name the source *family*, never a concrete
+  format: `IndexModel.SourceLabel` renders the initial value (routed
+  format through `ConversionRegistry.FamilyFor`, the format's own name
+  when it stands alone; landing = "Convert a file" / "File converter"),
+  and drop detection rewrites both client-side (`updateHeadings`, using
+  the `families` map in the JSON block — same family-or-own-name rule).
+  Target picks never affect the heading/title. The
   tag-helper-rendered action seeds the initial submit URL until JS rewrites
   it, and the FormTagHelper injects the antiforgery token; the submit button
   ships server-side disabled, so conversion requires JS (as before this

@@ -11,12 +11,12 @@
 // — all without a page load, so the dropped file is never re-uploaded. A
 // chosen "to" only survives a new detection when it is still a valid target
 // for the new source. The address bar mirrors the on-screen pair
-// (history.replaceState — format ids, no history entries); the heading and
-// tab title stay as the server rendered them (static family-level labels).
-// The tag-helper-rendered form action seeds the initial submit URL and
-// carries the antiforgery token; JS rewrites the action as formats change.
-// The submit button ships server-side disabled, so conversion requires JS
-// (unchanged from before).
+// (history.replaceState — format ids, no history entries) and the heading
+// plus tab title follow the detected source's family label (the server
+// renders the initial values). The tag-helper-rendered form action seeds
+// the initial submit URL and carries the antiforgery token; JS rewrites the
+// action as formats change. The submit button ships server-side disabled,
+// so conversion requires JS (unchanged from before).
 (function () {
     'use strict';
 
@@ -35,6 +35,7 @@
     var errorBox = document.getElementById('convertError');
     var successBox = document.getElementById('convertSuccess');
     var detectedBox = document.getElementById('detectedFormat');
+    var pageTitle = document.getElementById('pageTitle');
     var inFlight = false; // a conversion fetch is running; keep the button pinned
 
     // The in-memory source format: the routed URL pre-fill until a dropped
@@ -70,10 +71,23 @@
         }
     }
 
+    // Reflect the current SOURCE in the heading and the tab title, using
+    // the family label (falling back to the format's own display name for
+    // standalone formats — the same rule as the server-rendered
+    // SourceLabel). Target picks deliberately do NOT affect these. The
+    // title suffix matches what _Layout.cshtml appends.
+    function updateHeadings() {
+        var label = fromFormat
+            ? (data.families[fromFormat] || data.names[fromFormat] || fromFormat)
+            : 'a file';
+        if (pageTitle) {
+            pageTitle.textContent = 'Convert ' + label;
+        }
+        document.title = (fromFormat ? 'Convert ' + label : 'File converter') + ' - TinyTools';
+    }
+
     // Keep the address bar in sync with the on-screen pair, using format
     // ids (the same values the form action and the server routes use).
-    // The heading and tab title deliberately stay untouched: they are
-    // static family-level labels rendered server-side.
     // replaceState (not pushState): selection changes must not spam the
     // back button; the routed URL stays a single entry that deep links open.
     function syncAddressBar() {
@@ -192,6 +206,7 @@
             return;
         }
         fromFormat = detected;
+        updateHeadings(); // heading/tab title follow the detected source
         populateTargets(toSelect.value); // keep "to" only if still valid
         if (detectedBox) {
             detectedBox.textContent = 'Detected: ' + (data.names[detected] || detected) +

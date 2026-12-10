@@ -156,6 +156,12 @@ public class ConverterPageModelTests
         Assert.Equal("a file", model.SourceLabel); // landing: nothing chosen yet
         model.OnGet("png", "jpg");
         Assert.Equal("Image", model.SourceLabel);  // family label, not "PNG"
+        // The client-side heading rewrite uses the same family map: members
+        // are keyed by id, standalone formats (SVG) are absent so the script
+        // falls back to their own display name.
+        Assert.Equal("Image", model.Controls!.Families[Formats.Png.Id]);
+        Assert.Equal("Document", model.Controls.Families[Formats.Docx.Id]);
+        Assert.False(model.Controls.Families.ContainsKey(Formats.Svg.Id));
         model.OnGet("docx", null);
         Assert.Equal("Document", model.SourceLabel);
         model.OnGet("svg", null);

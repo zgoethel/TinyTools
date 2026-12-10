@@ -85,14 +85,6 @@ Available conversions (home page lists them; all live under `/converter/{from}/{
 | SVG → raster | Svg.Skia (in-process) | huge viewports are scaled down to `ImageMaxPixels` instead of rejected; SVG `<text>` only renders with fonts installed on the host |
 | raster → SVG | potrace subprocess | color vectorization: uploads are quantized to ≤12 flat color layers, each traced by its own potrace pass and stacked as filled paths; photos become posterized blobs. Needs `potrace` on the host (Ubuntu: `apt-get install potrace`, macOS: `brew install potrace`) |
 
-Every `/converter` page is one universal drop zone: drop a file and its
-format is detected from the file name (e.g. `.jpeg` → JPEG, `.md` → TXT),
-then pick a "Convert to" target from the compatible list below. The page
-heading stays family-level ("Convert Image", "Convert Document") while you
-choose, and the address bar follows the current pair, so the URL remains a
-shareable deep link. Converted results are offered as a download named
-after the input file.
-
 The PDF → DOCX / TXT return routes are currently **soft-disabled** due to lackluster results; the
 converters (PdfPig + Open XML, in-process) and their registrations stay in
 the code behind a registry flag, but no home tile, conversion option, or
