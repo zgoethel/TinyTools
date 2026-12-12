@@ -76,10 +76,11 @@ touching the project. See README.md for user-facing setup.
   tag-helper-rendered action seeds the initial submit URL until JS rewrites
   it, and the FormTagHelper injects the antiforgery token; the submit button
   ships server-side disabled, so conversion requires JS (as before this
-  feature). Quirk: the form must keep `asp-page="/Converter/Index"`
-  so the FormTagHelper injects the antiforgery token — a plain
-  `<form method="post">` gets 400 on submit even though JS rewrites
-  `form.action`.
+  feature). The form keeps `asp-page="/Converter/Index"` + `asp-route-*` for
+  the initial action URL (JS rewrites it); the antiforgery token itself is
+  injected by the FormTagHelper into **every** server-rendered
+  `<form method="post">` — verified on `/resize` and `/pdf-editor`, whose
+  plain forms carry the token and accept `fetch(..., { body: new FormData(form) })`.
 - `TinyTools.Web/wwwroot/fonts/` — self-hosted brand fonts: latin variable-weight
   woff2 subsets of **Space Grotesk** (titles: `.page-title`, `.navbar-brand`) and
   **Source Sans 3** (body), both OFL (license files shipped alongside), plus
@@ -94,9 +95,13 @@ touching the project. See README.md for user-facing setup.
   `--tt-ink` #24312e) and are pushed into Bootstrap via `--bs-*` overrides;
   there is exactly one accent — don't add a second hue.
 - `TinyTools.Web/wwwroot/lib/` — vendored Bootstrap/jQuery that came with the
-  project template (no libman manifest); `.gitattributes` marks them
-  `linguist-vendored` so they stay out of GitHub language stats. Don't
-  hand-edit; refresh from a newer template or the vendor's dist when needed.
+  project template plus **pdf.js 6.5.438** for `/pdf-editor` (`lib/pdfjs/`,
+  ESM-only: `pdf.min.mjs` + `pdf.worker.min.mjs`, `cmaps/`,
+  `standard_fonts/`, `wasm/`, Apache-2.0 LICENSE shipped alongside; no libman
+  manifest); the existing `lib/** linguist-vendored` rule in
+  `.gitattributes` already covers `lib/pdfjs/` (the minified ESM bundles
+  stay out of GitHub language stats). Don't hand-edit; refresh from a newer
+  template or the vendor's dist when needed.
 - Footer: copyright + a static "Open-source licenses" modal (plain markup in
   `_Layout.cshtml`, Bootstrap modal only — no new deps). Keep the component
   list in sync when dependencies or container tools change.
@@ -117,6 +122,55 @@ touching the project. See README.md for user-facing setup.
   side never below 16px), stripping metadata. The JS probes the picked image
   (dimensions/aspect prefill, live aspect-lock sync, percent previews,
   fit hints).
+- `/pdf-editor` is NOT a conversion route either: a WYSIWYG editor that adds
+  AcroForm fields (text, checkbox, radio groups, dropdown), sticky notes and
+  page text to an uploaded PDF. `Pages/PdfEditor/` is a thin adapter over the
+  singleton `PdfFormEditorService` (`Tools/PdfFormEditor/`, its own static
+  `SemaphoreSlim(1,1)` gate); `PdfFormElements.cs` holds the element DTOs +
+  the hostile-input parser/validation, `PdfFormEditorService.cs` the
+  PdfSharp writing (hand-built widget dictionaries — PdfSharp's own AcroForm
+  classes are read/fill-only). The client is `wwwroot/js/pdf-editor.js` +
+  vendored **pdf.js 6.5.438** (ESM-only `pdf.min.mjs`/`pdf.worker.min.mjs` +
+  `cmaps/`/`standard_fonts/`/`wasm/` under `wwwroot/lib/pdfjs/`, Apache-2.0,
+  license file shipped) rendering into a canvas with a DOM overlay for
+  drag-create/move/resize and a per-kind property panel. Coordinate
+  convention everywhere: element `(x, y)` is the **bottom-left of the box in
+  unrotated PDF user space**; rotation is always a multiple of 90°, handled
+  via `viewport.convertToViewportPoint`/`convertToPdfPoint` (the overlay box
+  math normalizes the two converted corners with min/max — a naive
+  `br - tl` goes negative under 90/270° — and resize anchors the display
+  top-left corner, whose user-space identity depends on the rotation).
+  Quirks: radio buttons are written parent/kids (parent `/FT /Btn` + `/Ff
+  32768` + `/T` group + `/V`, kids with `/Parent`, `/MK /CA`, `/AP` state +
+  `/Off`, and per-kid `/AS` = own state or `/Off` — PdfPig and standard
+  readers need the per-kid `/AS`); `/Off` is a reserved state name and a
+  group may have **at most one checked kid** (validator-enforced, else the
+  parent `/V` is ambiguous); notes are fixed 24×24 pt (`PdfTextAnnotation`,
+  client mirrors, no resize); page text is multiline with baselines stacked
+  upward from `(x, y)` (leading = 1.2×fontSize) and must be WinAnsi-encodable
+  (`WinAnsi.IsEncodable` — content-stream text would otherwise silently
+  become '?'); field strings are WinAnsi when single-byte-safe else
+  UTF-16BE (`FieldString`), names/groups/states/options restricted to
+  printable ASCII; the elements JSON is length-capped (`MaxElementsJsonLength`,
+  32 MB) before deserialization; a malformed existing `/AcroForm` (or
+  non-array `/Fields`) is a `ConversionException`, not an NRE, and the
+  write/save phase wraps anything else PdfSharp throws into one too (real
+  cause logged); appearance font sizes are clamped to the box height
+  (`min(FontSize, max(2, H-2))`, `/DA` + appearance stream alike) and the
+  dropdown arrow is skipped under 20 pt width; the route is explicitly
+  `@page "/pdf-editor"` (Razor Pages' default `/PdfEditor` does not match the
+  hyphenated URL); the download POST is `fetch` + `FormData(form)` (the plain
+  form carries the antiforgery token). Appearances use Base-14 Helvetica
+  (WinAnsiEncoding), no font embedding. The page-count guard reuses
+  `Converter:PdfMaxPages`. Client-side pre-submit checks mirror the server's
+  text-required rules (note/page text) so an empty note fails without a
+  round-trip; the client also caches every page's view box at load
+  (`state.views`) so clamping works for elements on non-displayed pages.
+  The form is `novalidate`: the download is a fetch from the submit handler
+  with its own checks, and drag-placed elements carry step-mismatched
+  coordinates that native constraint validation would block the submit over;
+  `numInput` clamps element STATE on every keystroke but only rewrites the
+  box on `change`/blur (rewriting mid-typing corrupts in-progress values).
 - Converters apply back-pressure with static `SemaphoreSlim(1,1)` gates (one
   conversion per handler at a time): PDF→DOCX and PDF→TXT keep upload
   buffer + parsed PDF + output document in memory, and
@@ -233,8 +287,15 @@ touching the project. See README.md for user-facing setup.
 - PdfPig drags in `System.Security.Cryptography.Pkcs`; an explicit 11.0.0
   PackageReference in TinyTools.Web silences the NU1902/NU1903 advisories on
   the transitive 8.0.1.
-- `PdfSharp` ≥ 6.5 is AGPL + runtime license checks (only ≤6.2 is MIT); tests
-  avoid it entirely by generating PDF fixtures with LibreOffice.
+- `PdfSharp` ≥ 6.5 is AGPL + runtime license checks (only ≤6.2 is MIT), so
+  TinyTools.Web pins **PdfSharp 6.2.4** for `/pdf-editor`'s server-side
+  writing — never bump past 6.2 without a license decision. Its AcroForm
+  classes are read/fill-only, so widgets are hand-built dictionaries
+  (`PdfFormEditorService`); dictionary keys/values need the leading `/`,
+  indirect objects go through `doc.Internals.AddObject`, and
+  `PdfStringEncoding.Unicode` emits UTF-16BE hex. Test fixtures are still
+  generated with LibreOffice (never PdfSharp), but the editor tests verify
+  output independently with PdfPig.
 
 ## Hard invariants (tests enforce some; think before breaking the rest)
 
@@ -299,6 +360,21 @@ touching the project. See README.md for user-facing setup.
   ICO *blobs* (magic bytes unsupported on read) — re-reading resize output
   must pass an explicit `MagickFormat`, and tests probe ICO via the file
   extension/format hint.
+- PDF editor: only ADDS elements — editing/removing pre-existing PDF content
+  (text, images, existing form fields) is explicitly out of scope (future
+  work); the editor opens PDFs in PdfSharp "modify" mode but its parser
+  rejects any payload that isn't a plain element list. Appearances use the
+  Base-14 Helvetica, so non-WinAnsi characters show up as '?' in the drawn
+  appearance of text fields and dropdowns (the field's `/V` still carries
+  the true Unicode value; names must be printable ASCII anyway), and page
+  text containing characters that cannot be drawn is rejected up front.
+  Page text drawn on a page is real content stream text, not a field.
+  Existing form fields in an
+  uploaded PDF are neither shown nor editable in the overlay — PdfSharp's
+  Modify save keeps the existing `/AcroForm` entries intact, but the client
+  cannot see or edit them. Notes and page text are capped at
+  `MaxNoteTextLength` characters; encrypted PDFs are rejected with an
+  actionable message.
 - No HTTPS/TLS story inside the container; termination (if any) is an upstream
   deployment concern.
 - LICENSE still contains the `[Year]` placeholder from the MIT template —

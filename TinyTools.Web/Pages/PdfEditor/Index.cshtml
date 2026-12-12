@@ -1,0 +1,110 @@
+@page "/pdf-editor"
+@model TinyTools.Web.Pages.PdfEditor.IndexModel
+@{
+    ViewData["Title"] = "PDF form editor";
+}
+
+<h1 class="page-title mb-1">PDF form editor</h1>
+<p class="text-muted">
+    Upload a PDF and add fillable form fields (text, checkbox, radio group,
+    dropdown), sticky notes and free page text. The existing content is left
+    untouched; everything you add is layered on top. Drag to place, click to
+    select and edit properties, then download the edited file.
+</p>
+
+@* One form carries the whole flow: the file input (selected once, previewed
+   client-side with pdf.js) plus the hidden elements JSON. FormTagHelper
+   injects the antiforgery token, and fetch(...) with FormData(form) sends
+   both — same pattern as /resize. *@
+@* novalidate: the download is a fetch from the submit handler with its own
+   checks (and the server re-validates everything), while drag-placed
+   elements carry step-mismatched coordinates that native constraint
+   validation would flag and block the submit event over. *@
+<form id="pdfEditorForm" method="post" enctype="multipart/form-data" novalidate>
+    <div id="uploadPanel" class="tool-form">
+        <div class="mb-3">
+            <label for="fileInput" class="form-label">
+                PDF <span class="text-muted small">(max @(Model.MaxUploadBytes / 1024 / 1024) MB)</span>
+            </label>
+            <input type="file" id="fileInput" name="file" class="form-control"
+                   accept="application/pdf,.pdf" />
+        </div>
+        <p id="uploadHint" class="form-text mb-0 d-none"></p>
+    </div>
+
+    <div id="editorPanel" class="d-none">
+        <div class="pdf-toolbar d-flex flex-wrap align-items-center gap-2 mb-2">
+            <div class="btn-group btn-group-sm" role="group" aria-label="Tools">
+                <button type="button" class="btn btn-outline-secondary tool-btn active"
+                        data-tool="select" title="Select / move / resize">Select</button>
+                <button type="button" class="btn btn-outline-secondary tool-btn"
+                        data-tool="text-field" title="Add a text field">Text</button>
+                <button type="button" class="btn btn-outline-secondary tool-btn"
+                        data-tool="checkbox" title="Add a checkbox">Checkbox</button>
+                <button type="button" class="btn btn-outline-secondary tool-btn"
+                        data-tool="radio" title="Add a radio option">Radio</button>
+                <button type="button" class="btn btn-outline-secondary tool-btn"
+                        data-tool="dropdown" title="Add a dropdown">Dropdown</button>
+                <button type="button" class="btn btn-outline-secondary tool-btn"
+                        data-tool="note" title="Add a sticky note">Note</button>
+                <button type="button" class="btn btn-outline-secondary tool-btn"
+                        data-tool="page-text" title="Add text drawn on the page">Page text</button>
+            </div>
+
+            <div class="btn-group btn-group-sm" role="group" aria-label="Zoom">
+                <button type="button" class="btn btn-outline-secondary" id="zoomOut"
+                        title="Zoom out">&minus;</button>
+                <button type="button" class="btn btn-outline-secondary" id="zoomReset">100%</button>
+                <button type="button" class="btn btn-outline-secondary" id="zoomIn"
+                        title="Zoom in">+</button>
+            </div>
+
+            <div class="btn-group btn-group-sm" role="group" aria-label="Pages">
+                <button type="button" class="btn btn-outline-secondary" id="pagePrev"
+                        title="Previous page">&lsaquo;</button>
+                <button type="button" class="btn btn-outline-secondary" id="pageInfo"
+                        disabled>1 / 1</button>
+                <button type="button" class="btn btn-outline-secondary" id="pageNext"
+                        title="Next page">&rsaquo;</button>
+            </div>
+
+            <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" id="replaceBtn"
+                    title="Choose a different PDF">Replace PDF</button>
+            <button type="submit" class="btn btn-sm btn-primary" id="downloadBtn">
+                Download edited PDF
+            </button>
+        </div>
+
+        <div class="d-flex gap-3 align-items-start flex-wrap">
+            <div class="pdf-stage flex-grow-1" id="stage">
+                <div id="pageWrap" class="position-relative mx-auto">
+                    <canvas id="pageCanvas"></canvas>
+                    <div id="overlay"></div>
+                </div>
+            </div>
+
+            <aside class="pdf-props" id="propsPanel" aria-label="Element properties">
+                <h2 class="h6 text-muted text-uppercase mb-2" id="propsTitle">Properties</h2>
+                <div id="propsBody">
+                    <p class="text-muted small mb-0">
+                        Pick a tool and drag on the page to add an element, or click an
+                        existing element to edit it here. Delete removes the selected element.
+                    </p>
+                </div>
+            </aside>
+        </div>
+
+        <input type="hidden" name="elements" id="elementsField" value="[]" />
+    </div>
+</form>
+
+<div id="editorError" class="alert alert-danger mt-3 d-none" role="alert"></div>
+<div id="editorSuccess" class="alert alert-success mt-3 d-none" role="alert"></div>
+
+<script type="application/json" id="editorData">
+@Html.Raw(System.Text.Json.JsonSerializer.Serialize(new { maxBytes = Model.MaxUploadBytes }))
+</script>
+
+@section Scripts {
+    <script type="module" src="~/js/pdf-editor.js" asp-append-version="true"></script>
+}

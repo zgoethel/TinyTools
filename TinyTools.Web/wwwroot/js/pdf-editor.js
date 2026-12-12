@@ -1,0 +1,1097 @@
+// Drives /pdf-editor: pdf.js renders the uploaded PDF page-by-page and a DOM
+// overlay on top lets the user place/move/resize form elements (text fields,
+// checkboxes, radio options, dropdowns), sticky notes and page text, edit
+// their properties, and download the edited PDF via fetch+FormData (same
+// pattern as resize.js — the server-rendered form carries the antiforgery
+// token). Coordinates are PDF points in the page's unrotated user space
+// (bottom-left origin); pdf.js viewports convert both ways.
+//
+// Element geometry convention (matches the server's ValidatePlacement):
+// (x, y) is the element box's BOTTOM-LEFT corner and the box extends up and
+// right by (w, h). Page text stacks its lines upward from that corner.
+import * as pdfjsLib from '../lib/pdfjs/pdf.min.mjs';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+    new URL('../lib/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
+const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
+
+(function () {
+    'use strict';
+
+    var form = document.getElementById('pdfEditorForm');
+    if (!form) {
+        return;
+    }
+    var data = JSON.parse(document.getElementById('editorData').textContent);
+
+    var uploadPanel = document.getElementById('uploadPanel');
+    var editorPanel = document.getElementById('editorPanel');
+    var fileInput = document.getElementById('fileInput');
+    var uploadHint = document.getElementById('uploadHint');
+    var errorBox = document.getElementById('editorError');
+    var successBox = document.getElementById('editorSuccess');
+    var canvas = document.getElementById('pageCanvas');
+    var pageWrap = document.getElementById('pageWrap');
+    var overlay = document.getElementById('overlay');
+    var stage = document.getElementById('stage');
+    var propsTitle = document.getElementById('propsTitle');
+    var propsBody = document.getElementById('propsBody');
+    var elementsField = document.getElementById('elementsField');
+    var downloadBtn = document.getElementById('downloadBtn');
+    var pageInfo = document.getElementById('pageInfo');
+    var zoomLabel = document.getElementById('zoomReset');
+
+    var PDFJS_OPTIONS = {
+        cMapUrl: PDFJS_BASE + 'cmaps/',
+        standardFontDataUrl: PDFJS_BASE + 'standard_fonts/',
+        wasmUrl: PDFJS_BASE + 'wasm/',
+    };
+
+    var KIND_LABELS = {
+        'text-field': 'Text field',
+        checkbox: 'Checkbox',
+        radio: 'Radio option',
+        dropdown: 'Dropdown',
+        note: 'Sticky note',
+        'page-text': 'Page text',
+    };
+
+    // Default box sizes per kind (points). Notes are FIXED at 24x24: the
+    // server always writes the annotation icon at that size. Page text gets
+    // a starting estimate that is re-derived from its text/font size.
+    var KIND_DEFAULTS = {
+        'text-field': { w: 200, h: 22 },
+        checkbox: { w: 16, h: 16 },
+        radio: { w: 16, h: 16 },
+        dropdown: { w: 140, h: 20 },
+        note: { w: 24, h: 24 },
+        'page-text': { w: 80, h: 18 },
+    };
+
+    // Only field kinds carry a user-resizable box; notes are fixed and page
+    // text sizes itself from its content.
+    var RESIZABLE = { 'text-field': true, checkbox: true, radio: true, dropdown: true };
+
+    var CHECK_SVG =
+        '<svg viewBox="0 0 10 10" aria-hidden="true">' +
+        '<path d="M1.5 5.4 L4 8 L8.5 1.6" fill="none" stroke="currentColor" ' +
+        'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+    var state = {
+        file: null,        // the File being edited (uploaded on download)
+        pdf: null,         // pdf.js PDFDocumentProxy
+        pageCount: 0,
+        page: 1,           // 1-based current page
+        scale: 1,          // zoom multiplier
+        tool: 'select',
+        elements: [],      // client element objects (see createElement)
+        nextId: 1,
+        selectedId: null,
+        pdfPage: null,     // current pdf.js page proxy
+        view: null,        // current page's unrotated [x1, y1, x2, y2]
+        views: {},         // 1-based page number -> unrotated [x1, y1, x2, y2]
+        cssViewport: null, // viewport at CSS scale (coordinate math)
+        renderToken: 0,    // guards against out-of-order async renders
+    };
+
+    var drag = null; // active pointer interaction (see overlay listeners)
+
+    // ---------------------------------------------------------------- utils
+
+    function clamp(value, min, max) {
+        return Math.min(Math.max(value, min), max);
+    }
+
+    function round2(value) {
+        return Math.round(value * 100) / 100;
+    }
+
+    function elementById(id) {
+        return state.elements.find(function (el) { return el.id === id; }) || null;
+    }
+
+    function showError(message) {
+        errorBox.textContent = message;
+        errorBox.classList.remove('d-none');
+        successBox.classList.add('d-none');
+    }
+
+    function showSuccess(message) {
+        successBox.textContent = message;
+        successBox.classList.remove('d-none');
+        errorBox.classList.add('d-none');
+    }
+
+    function hideMessages() {
+        errorBox.classList.add('d-none');
+        successBox.classList.add('d-none');
+    }
+
+    function formatBytes(bytes) {
+        if (bytes >= 1024 * 1024) {
+            return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+        }
+        return (bytes / 1024).toFixed(1) + ' KB';
+    }
+
+    // ---------------------------------------------------------- coordinates
+
+    // PDF user space (bottom-left origin) -> CSS pixels inside the canvas.
+    // Rotation is always a multiple of 90 degrees, so the two converted
+    // corners are opposite corners of an axis-aligned display rectangle —
+    // but which is "top-left" depends on the rotation, so normalize with
+    // min/max (a naive br - tl goes negative under 90/270 degree rotation).
+    function elBox(el) {
+        var vp = state.cssViewport;
+        var a = vp.convertToViewportPoint(el.x, el.y + el.h);
+        var b = vp.convertToViewportPoint(el.x + el.w, el.y);
+        var left = Math.min(a[0], b[0]);
+        var top = Math.min(a[1], b[1]);
+        return {
+            left: left,
+            top: top,
+            width: Math.abs(b[0] - a[0]),
+            height: Math.abs(b[1] - a[1])
+        };
+    }
+
+    // Client pixels (relative to the canvas) -> PDF user space.
+    function cssToPdf(clientX, clientY) {
+        var rect = canvas.getBoundingClientRect();
+        return state.cssViewport.convertToPdfPoint(clientX - rect.left, clientY - rect.top);
+    }
+
+    // setPointerCapture throws for synthetic pointers (tests, automation);
+    // capture is an ergonomic nicety, never load-bearing, so tolerate it.
+    function capturePointer(e) {
+        try { overlay.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    }
+
+    // Page rotation normalized to 0/90/180/270 (pdf.js exposes it in degrees).
+    function pageRotation() {
+        return ((state.pdfPage.rotate % 360) + 360) % 360;
+    }
+
+    // The corner of the box that stays anchored while resizing: the display
+    // top-left corner expressed in user space, which depends on rotation.
+    //   0:   user top-left      (x,     y + h)
+    //   90:  user bottom-left   (x,     y)
+    //   180: user bottom-right  (x + w, y)
+    //   270: user top-right     (x + w, y + h)
+    function resizeAnchor(el, rot) {
+        switch (rot) {
+            case 90:  return { x: el.x, y: el.y };
+            case 180: return { x: el.x + el.w, y: el.y };
+            case 270: return { x: el.x + el.w, y: el.y + el.h };
+            default:  return { x: el.x, y: el.y + el.h };
+        }
+    }
+
+    // Keeps an element's box inside its OWN page's view box (and within the
+    // server's 4..4096pt side limits). Page views are cached at load (see
+    // cachePageViews); until the cache catches up, the displayed page's view
+    // is the fallback, and with neither available the clamp is skipped —
+    // the server's ValidatePlacement re-checks placement on submit anyway.
+    function clampToPage(el) {
+        var v = state.views[el.page] || (el.page === state.page ? state.view : null);
+        if (!v) { return; }
+        el.w = clamp(el.w, 4, Math.min(4096, v[2] - v[0]));
+        el.h = clamp(el.h, 4, Math.min(4096, v[3] - v[1]));
+        el.x = clamp(el.x, v[0], v[2] - el.w);
+        el.y = clamp(el.y, v[1], v[3] - el.h);
+    }
+
+    // Caches every page's view box so clamping works for elements whose page
+    // is not the one being rendered (the page-move selector, cross-page X/Y
+    // edits). pdf.js getPage is lazy — it parses the page dictionary only,
+    // no rendering — so this stays cheap even for long documents. Failures
+    // (or a document replaced mid-flight) just leave pages uncached; the
+    // clampToPage fallback covers those.
+    function cachePageViews(pdf) {
+        var jobs = [];
+        for (var p = 1; p <= pdf.numPages; p++) {
+            jobs.push(pdf.getPage(p).then(function (pg) {
+                if (state.pdf === pdf) { state.views[pg.pageNumber] = pg.view; }
+            }).catch(function () { /* leave uncached */ }));
+        }
+        return Promise.all(jobs);
+    }
+
+    // Page text has no intrinsic size: derive the client-side handle box
+    // from its content so selection/dragging works and the server's
+    // placement check has something to contain. Line height matches the
+    // server's leading (1.2 x font size).
+    function estimatePageText(el) {
+        var lines = (el.text || '').split('\n');
+        var longest = 1;
+        for (var i = 0; i < lines.length; i++) {
+            longest = Math.max(longest, lines[i].length);
+        }
+        el.w = clamp(longest * el.fontSize * 0.55, 4, 4096);
+        el.h = clamp(lines.length * el.fontSize * 1.2 + el.fontSize * 0.5, 4, 4096);
+    }
+
+    // ------------------------------------------------------------- elements
+
+    // Set (not a plain object) so inherited keys like "toString" can never
+    // read as taken.
+    function suggestName(prefix) {
+        var taken = new Set();
+        state.elements.forEach(function (el) {
+            if (el.name) { taken.add(el.name); }
+            if (el.group) { taken.add(el.group); }
+        });
+        var i = 1;
+        while (taken.has(prefix + i)) { i++; }
+        return prefix + i;
+    }
+
+    // Radio groups: reuse the group of the most recently added radio so
+    // consecutive radio placements build one option list; the option name
+    // is the next free "Option N" inside that group.
+    function suggestRadio() {
+        var group = null;
+        for (var i = state.elements.length - 1; i >= 0; i--) {
+            if (state.elements[i].kind === 'radio' && state.elements[i].group) {
+                group = state.elements[i].group;
+                break;
+            }
+        }
+        if (!group) {
+            group = suggestName('group');
+        }
+        var used = new Set();
+        state.elements.forEach(function (el) {
+            if (el.kind === 'radio' && el.group === group) { used.add(el.state); }
+        });
+        var n = 1;
+        while (used.has('Option ' + n)) { n++; }
+        return { group: group, state: 'Option ' + n };
+    }
+
+    function createElement(kind, page, x, y, w, h) {
+        var el = {
+            id: state.nextId++,
+            kind: kind,
+            page: page,
+            x: round2(x),
+            y: round2(y),
+            w: round2(w),
+            h: round2(h),
+            fontSize: 10,
+            color: '#1a1a1a',
+        };
+        switch (kind) {
+            case 'text-field':
+                el.name = suggestName('field');
+                el.value = '';
+                el.readOnly = false;
+                break;
+            case 'checkbox':
+                el.name = suggestName('checkbox');
+                el.checked = false;
+                break;
+            case 'radio':
+                var radio = suggestRadio();
+                el.group = radio.group;
+                el.state = radio.state;
+                el.checked = false;
+                break;
+            case 'dropdown':
+                el.name = suggestName('dropdown');
+                el.options = ['Option 1', 'Option 2'];
+                el.selected = 'Option 1';
+                break;
+            case 'note':
+                el.text = '';
+                break;
+            case 'page-text':
+                el.fontSize = 12;
+                el.text = '';
+                estimatePageText(el);
+                break;
+        }
+        clampToPage(el);
+        return el;
+    }
+
+    // Wire shape for the server (PdfFormElementDto): only the properties
+    // relevant to the kind, geometry rounded to 2 decimals.
+    function toDto(el) {
+        var dto = {
+            kind: el.kind,
+            page: el.page,
+            x: round2(el.x),
+            y: round2(el.y),
+            w: round2(el.w),
+            h: round2(el.h),
+            fontSize: round2(el.fontSize),
+            color: el.color,
+        };
+        switch (el.kind) {
+            case 'text-field':
+                dto.name = el.name;
+                dto.value = el.value;
+                dto.readOnly = el.readOnly;
+                break;
+            case 'checkbox':
+                dto.name = el.name;
+                dto.checked = el.checked;
+                break;
+            case 'radio':
+                dto.group = el.group;
+                dto.state = el.state;
+                dto.checked = el.checked;
+                break;
+            case 'dropdown':
+                dto.name = el.name;
+                dto.options = el.options;
+                dto.selected = el.selected;
+                break;
+            case 'note':
+                dto.text = el.text;
+                break;
+            case 'page-text':
+                dto.text = el.text;
+                break;
+        }
+        return dto;
+    }
+
+    function select(id) {
+        state.selectedId = id;
+        renderOverlay();
+        renderProps();
+    }
+
+    function deleteSelected() {
+        if (state.selectedId == null) { return; }
+        state.elements = state.elements.filter(function (el) { return el.id !== state.selectedId; });
+        state.selectedId = null;
+        renderOverlay();
+        renderProps();
+    }
+
+    // One radio kid holds the group's value at a time.
+    function setRadioChecked(el, checked) {
+        el.checked = checked;
+        if (checked) {
+            state.elements.forEach(function (other) {
+                if (other !== el && other.kind === 'radio' && other.group === el.group) {
+                    other.checked = false;
+                }
+            });
+        }
+    }
+
+    // ------------------------------------------------------------- rendering
+
+    async function renderPage() {
+        var token = ++state.renderToken;
+        state.pdfPage = await state.pdf.getPage(state.page);
+        if (token !== state.renderToken) { return; }
+
+        state.view = state.pdfPage.view;
+        state.views[state.page] = state.view;
+        var dpr = window.devicePixelRatio || 1;
+        state.cssViewport = state.pdfPage.getViewport({ scale: state.scale });
+        var renderViewport = state.pdfPage.getViewport({ scale: state.scale * dpr });
+
+        canvas.width = Math.floor(renderViewport.width);
+        canvas.height = Math.floor(renderViewport.height);
+        canvas.style.width = state.cssViewport.width + 'px';
+        canvas.style.height = state.cssViewport.height + 'px';
+        pageWrap.style.width = canvas.style.width;
+        pageWrap.style.height = canvas.style.height;
+
+        var ctx = canvas.getContext('2d');
+        await state.pdfPage.render({ canvasContext: ctx, viewport: renderViewport }).promise;
+        if (token !== state.renderToken) { return; }
+
+        pageInfo.textContent = state.page + ' / ' + state.pageCount;
+        document.getElementById('pagePrev').disabled = state.page <= 1;
+        document.getElementById('pageNext').disabled = state.page >= state.pageCount;
+        zoomLabel.textContent = Math.round(state.scale * 100) + '%';
+        renderOverlay();
+    }
+
+    function buildElDiv(el) {
+        var div = document.createElement('div');
+        div.className = 'pdf-el el-' + el.kind +
+            (el.id === state.selectedId ? ' selected' : '');
+        div.dataset.id = String(el.id);
+        var box = elBox(el);
+        div.style.left = box.left + 'px';
+        div.style.top = box.top + 'px';
+        div.style.width = box.width + 'px';
+        div.style.height = box.height + 'px';
+
+        var s = state.scale;
+        switch (el.kind) {
+            case 'text-field':
+            case 'dropdown': {
+                var span = document.createElement('span');
+                span.className = 'el-text';
+                span.textContent = el.kind === 'text-field' ? (el.value || '') : (el.selected || '');
+                span.style.fontSize = el.fontSize * s + 'px';
+                span.style.color = el.color;
+                div.appendChild(span);
+                if (el.kind === 'dropdown') {
+                    var arrow = document.createElement('span');
+                    arrow.className = 'dd-arrow';
+                    div.appendChild(arrow);
+                }
+                div.title = (KIND_LABELS[el.kind] + ': ' + el.name);
+                break;
+            }
+            case 'checkbox':
+                if (el.checked) { div.innerHTML = CHECK_SVG; }
+                div.title = 'Checkbox: ' + el.name;
+                break;
+            case 'radio':
+                if (el.checked) {
+                    var dot = document.createElement('span');
+                    dot.className = 'radio-dot';
+                    div.appendChild(dot);
+                }
+                div.title = 'Radio: ' + el.group + ' / ' + el.state;
+                break;
+            case 'note':
+                div.title = el.text || 'Sticky note';
+                break;
+            case 'page-text': {
+                var pt = document.createElement('span');
+                pt.className = 'el-text pt-text';
+                pt.textContent = el.text || '';
+                pt.style.fontSize = el.fontSize * s + 'px';
+                pt.style.lineHeight = el.fontSize * 1.2 * s + 'px';
+                pt.style.color = el.color;
+                div.appendChild(pt);
+                div.title = 'Page text';
+                break;
+            }
+        }
+
+        if (RESIZABLE[el.kind]) {
+            var handle = document.createElement('span');
+            handle.className = 'resize-handle';
+            div.appendChild(handle);
+        }
+        return div;
+    }
+
+    function renderOverlay() {
+        overlay.textContent = '';
+        state.elements.forEach(function (el) {
+            if (el.page === state.page) {
+                overlay.appendChild(buildElDiv(el));
+            }
+        });
+    }
+
+    // -------------------------------------------------------- property panel
+
+    function propRow(labelText, control) {
+        var wrap = document.createElement('div');
+        wrap.className = 'mb-2';
+        var label = document.createElement('label');
+        label.className = 'form-label mb-0 small text-muted';
+        label.textContent = labelText;
+        wrap.appendChild(label);
+        wrap.appendChild(control);
+        return wrap;
+    }
+
+    function textInput(value, onInput) {
+        var input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'form-control form-control-sm';
+        input.value = value == null ? '' : value;
+        input.addEventListener('input', function () { onInput(input.value); });
+        return input;
+    }
+
+    function areaInput(value, onInput, rows) {
+        var input = document.createElement('textarea');
+        input.className = 'form-control form-control-sm';
+        input.rows = rows || 3;
+        input.value = value == null ? '' : value;
+        input.addEventListener('input', function () { onInput(input.value); });
+        return input;
+    }
+
+    function numInput(value, min, max, onInput, step) {
+        var input = document.createElement('input');
+        input.type = 'number';
+        input.className = 'form-control form-control-sm';
+        input.min = String(min);
+        input.max = String(max);
+        input.step = String(step || 1);
+        input.value = String(round2(value));
+        input.addEventListener('input', function () {
+            var v = parseFloat(input.value);
+            // Clamp the STATE on every keystroke so the element never holds
+            // an out-of-range value, but leave the box alone: rewriting
+            // mid-typing corrupts in-progress values (typing "30" into a
+            // min-4 font-size field would clamp the lone "3" to "4" first).
+            if (isFinite(v)) { onInput(clamp(v, min, max)); }
+        });
+        input.addEventListener('change', function () {
+            // Commit-time sync: snap the box to the clamped value. change
+            // fires on blur, so clicking the download button (which blurs
+            // the field) still leaves box and state honest.
+            var v = parseFloat(input.value);
+            if (!isFinite(v)) { return; }
+            var c = clamp(v, min, max);
+            input.value = String(round2(c));
+            onInput(c);
+        });
+        return input;
+    }
+
+    function checkInput(checked, onChange) {
+        var input = document.createElement('input');
+        input.type = 'checkbox';
+        input.className = 'form-check-input';
+        input.checked = !!checked;
+        input.addEventListener('change', function () { onChange(input.checked); });
+        return input;
+    }
+
+    function colorInput(value, onChange) {
+        var input = document.createElement('input');
+        input.type = 'color';
+        input.className = 'form-control form-control-sm color-input';
+        input.value = /^#[0-9a-fA-F]{6}$/.test(value || '') ? value : '#1a1a1a';
+        input.addEventListener('input', function () { onChange(input.value); });
+        return input;
+    }
+
+    function xywHRows(el, withSize) {
+        var frag = document.createDocumentFragment();
+        // Bound the X/Y inputs by the element's own page's view box when
+        // cached (falls back to the displayed page's view).
+        var v = state.views[el.page] || state.view;
+        var row = document.createElement('div');
+        row.className = 'row g-1 mb-2';
+        function cell(labelText, control) {
+            var col = document.createElement('div');
+            col.className = 'col';
+            var label = document.createElement('label');
+            label.className = 'form-label mb-0 small text-muted';
+            label.textContent = labelText;
+            col.appendChild(label);
+            col.appendChild(control);
+            row.appendChild(col);
+        }
+        cell('X', numInput(el.x, v[0], v[2], function (v2) {
+            el.x = v2; clampToPage(el); renderOverlay();
+        }, 0.5));
+        cell('Y', numInput(el.y, v[1], v[3], function (v2) {
+            el.y = v2; clampToPage(el); renderOverlay();
+        }, 0.5));
+        if (withSize) {
+            cell('W', numInput(el.w, 4, 4096, function (v2) {
+                el.w = v2; clampToPage(el); renderOverlay();
+            }, 0.5));
+            cell('H', numInput(el.h, 4, 4096, function (v2) {
+                el.h = v2; clampToPage(el); renderOverlay();
+            }, 0.5));
+        }
+        frag.appendChild(row);
+        return frag;
+    }
+
+    function renderProps() {
+        propsBody.textContent = '';
+        var el = state.selectedId != null ? elementById(state.selectedId) : null;
+        if (!el) {
+            propsTitle.textContent = 'Properties';
+            var hint = document.createElement('p');
+            hint.className = 'text-muted small mb-0';
+            hint.textContent = 'Pick a tool and drag on the page to add an element, or ' +
+                'click an existing element to edit it here. Delete removes the selected ' +
+                'element. Radio options sharing a group name belong to one group.';
+            propsBody.appendChild(hint);
+            return;
+        }
+
+        propsTitle.textContent = KIND_LABELS[el.kind] + ' (page ' + el.page + ')';
+        var frag = document.createDocumentFragment();
+
+        // Page selector: move the element to another page.
+        var pageSelect = document.createElement('select');
+        pageSelect.className = 'form-select form-select-sm';
+        for (var p = 1; p <= state.pageCount; p++) {
+            var opt = document.createElement('option');
+            opt.value = String(p);
+            opt.textContent = 'Page ' + p;
+            if (p === el.page) { opt.selected = true; }
+            pageSelect.appendChild(opt);
+        }
+        pageSelect.addEventListener('change', function () {
+            el.page = parseInt(pageSelect.value, 10);
+            clampToPage(el);
+            renderOverlay();
+            // Rebuild the panel: the title's page label and the X/Y input
+            // bounds below are per-page and would otherwise go stale.
+            renderProps();
+        });
+        frag.appendChild(propRow('Page', pageSelect));
+
+        switch (el.kind) {
+            case 'text-field':
+                frag.appendChild(propRow('Field name', textInput(el.name, function (v) {
+                    el.name = v;
+                })));
+                frag.appendChild(propRow('Value', textInput(el.value, function (v) {
+                    el.value = v; renderOverlay();
+                })));
+                frag.appendChild(propRow('Font size (4-72)', numInput(el.fontSize, 4, 72, function (v) {
+                    el.fontSize = v; renderOverlay();
+                }, 0.5)));
+                frag.appendChild(propRow('Color', colorInput(el.color, function (v) {
+                    el.color = v; renderOverlay();
+                })));
+                var roWrap = document.createElement('div');
+                roWrap.className = 'form-check mb-2';
+                var roInput = checkInput(el.readOnly, function (v) { el.readOnly = v; });
+                roInput.id = 'propReadOnly';
+                var roLabel = document.createElement('label');
+                roLabel.className = 'form-check-label small';
+                roLabel.htmlFor = 'propReadOnly';
+                roLabel.textContent = 'Read-only';
+                roWrap.appendChild(roInput);
+                roWrap.appendChild(roLabel);
+                frag.appendChild(roWrap);
+                frag.appendChild(xywHRows(el, true));
+                break;
+
+            case 'checkbox':
+                frag.appendChild(propRow('Field name', textInput(el.name, function (v) {
+                    el.name = v;
+                })));
+                var cbWrap = document.createElement('div');
+                cbWrap.className = 'form-check mb-2';
+                var cbInput = checkInput(el.checked, function (v) {
+                    el.checked = v; renderOverlay();
+                });
+                cbInput.id = 'propChecked';
+                var cbLabel = document.createElement('label');
+                cbLabel.className = 'form-check-label small';
+                cbLabel.htmlFor = 'propChecked';
+                cbLabel.textContent = 'Checked';
+                cbWrap.appendChild(cbInput);
+                cbWrap.appendChild(cbLabel);
+                frag.appendChild(cbWrap);
+                frag.appendChild(xywHRows(el, true));
+                break;
+
+            case 'radio':
+                frag.appendChild(propRow('Group name', textInput(el.group, function (v) {
+                    el.group = v;
+                })));
+                frag.appendChild(propRow('Option name', textInput(el.state, function (v) {
+                    el.state = v; renderOverlay();
+                })));
+                var rbWrap = document.createElement('div');
+                rbWrap.className = 'form-check mb-2';
+                var rbInput = checkInput(el.checked, function (v) {
+                    setRadioChecked(el, v); renderOverlay();
+                });
+                rbInput.id = 'propSelected';
+                var rbLabel = document.createElement('label');
+                rbLabel.className = 'form-check-label small';
+                rbLabel.htmlFor = 'propSelected';
+                rbLabel.textContent = 'Selected by default';
+                rbWrap.appendChild(rbInput);
+                rbWrap.appendChild(rbLabel);
+                frag.appendChild(rbWrap);
+                frag.appendChild(xywHRows(el, true));
+                break;
+
+            case 'dropdown':
+                frag.appendChild(propRow('Field name', textInput(el.name, function (v) {
+                    el.name = v;
+                })));
+                var optionsArea = areaInput((el.options || []).join('\n'), function (v) {
+                    var options = v.split('\n').map(function (o) { return o.trim(); })
+                        .filter(function (o) { return o.length > 0; });
+                    el.options = options.length ? options : [''];
+                    if (el.options.indexOf(el.selected) === -1) {
+                        el.selected = el.options[0];
+                        // Rebuild the selected <select> below.
+                        renderProps();
+                    }
+                    renderOverlay();
+                }, 3);
+                frag.appendChild(propRow('Options (one per line)', optionsArea));
+                var selSelect = document.createElement('select');
+                selSelect.className = 'form-select form-select-sm';
+                (el.options || []).forEach(function (option) {
+                    var opt = document.createElement('option');
+                    opt.value = option;
+                    opt.textContent = option;
+                    if (option === el.selected) { opt.selected = true; }
+                    selSelect.appendChild(opt);
+                });
+                selSelect.addEventListener('change', function () {
+                    el.selected = selSelect.value; renderOverlay();
+                });
+                frag.appendChild(propRow('Selected', selSelect));
+                frag.appendChild(propRow('Font size (4-72)', numInput(el.fontSize, 4, 72, function (v) {
+                    el.fontSize = v; renderOverlay();
+                }, 0.5)));
+                frag.appendChild(propRow('Color', colorInput(el.color, function (v) {
+                    el.color = v; renderOverlay();
+                })));
+                frag.appendChild(xywHRows(el, true));
+                break;
+
+            case 'note':
+                frag.appendChild(propRow('Note text', areaInput(el.text, function (v) {
+                    el.text = v; renderOverlay();
+                }, 4)));
+                frag.appendChild(xywHRows(el, false));
+                break;
+
+            case 'page-text':
+                frag.appendChild(propRow('Text', areaInput(el.text, function (v) {
+                    el.text = v; estimatePageText(el); clampToPage(el); renderOverlay();
+                }, 4)));
+                frag.appendChild(propRow('Font size (4-72)', numInput(el.fontSize, 4, 72, function (v) {
+                    el.fontSize = v; estimatePageText(el); clampToPage(el); renderOverlay();
+                }, 0.5)));
+                frag.appendChild(propRow('Color', colorInput(el.color, function (v) {
+                    el.color = v; renderOverlay();
+                })));
+                frag.appendChild(xywHRows(el, false));
+                break;
+        }
+
+        var deleteWrap = document.createElement('div');
+        deleteWrap.className = 'd-grid mt-3';
+        var deleteBtn = document.createElement('button');
+        deleteBtn.type = 'button';
+        deleteBtn.className = 'btn btn-sm btn-outline-danger';
+        deleteBtn.textContent = 'Delete element';
+        deleteBtn.addEventListener('click', deleteSelected);
+        deleteWrap.appendChild(deleteBtn);
+        frag.appendChild(deleteWrap);
+
+        propsBody.appendChild(frag);
+    }
+
+    // ------------------------------------------------------------ interaction
+
+    function setTool(tool) {
+        state.tool = tool;
+        document.querySelectorAll('.tool-btn').forEach(function (btn) {
+            btn.classList.toggle('active', btn.dataset.tool === tool);
+        });
+        overlay.classList.toggle('creating', tool !== 'select');
+    }
+
+    document.querySelectorAll('.tool-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () { setTool(btn.dataset.tool); });
+    });
+
+    function positionBand(band, x, y, w, h) {
+        var vp = state.cssViewport;
+        var a = vp.convertToViewportPoint(x, y + h);
+        var b = vp.convertToViewportPoint(x + w, y);
+        var left = Math.min(a[0], b[0]);
+        var top = Math.min(a[1], b[1]);
+        band.style.left = left + 'px';
+        band.style.top = top + 'px';
+        band.style.width = Math.abs(b[0] - a[0]) + 'px';
+        band.style.height = Math.abs(b[1] - a[1]) + 'px';
+    }
+
+    overlay.addEventListener('pointerdown', function (e) {
+        if (e.button !== 0 || !state.pdf) { return; }
+        e.preventDefault();
+
+        var elDiv = e.target.closest('.pdf-el');
+        if (state.tool === 'select') {
+            if (!elDiv) {
+                select(null);
+                return;
+            }
+            var el = elementById(parseInt(elDiv.dataset.id, 10));
+            if (!el) { return; }
+            if (el.id !== state.selectedId) {
+                select(el.id);
+            }
+            var start = cssToPdf(e.clientX, e.clientY);
+            if (e.target.closest('.resize-handle')) {
+                // The handle is the box's bottom-right corner in *display*
+                // space; the opposite corner (display top-left) stays
+                // anchored. Which user-space corner that is depends on the
+                // page rotation, so capture it once at pointerdown.
+                var rot = pageRotation();
+                drag = {
+                    mode: 'resize', el: el,
+                    rot: rot,
+                    anchor: resizeAnchor(el, rot),
+                };
+            } else {
+                drag = { mode: 'move', el: el, startX: start[0], startY: start[1], x0: el.x, y0: el.y };
+            }
+            capturePointer(e);
+            return;
+        }
+
+        // A creation tool: drag a rubber-band box (or click for the default).
+        var pt = cssToPdf(e.clientX, e.clientY);
+        var band = document.createElement('div');
+        band.className = 'pdf-el create-band';
+        overlay.appendChild(band);
+        drag = { mode: 'create', kind: state.tool, startX: pt[0], startY: pt[1], band: band, moved: false };
+        capturePointer(e);
+    });
+
+    overlay.addEventListener('pointermove', function (e) {
+        if (!drag) { return; }
+        var pt = cssToPdf(e.clientX, e.clientY);
+        var v = state.view;
+
+        if (drag.mode === 'create') {
+            var x = clamp(Math.min(pt[0], drag.startX), v[0], v[2]);
+            var y = clamp(Math.min(pt[1], drag.startY), v[1], v[3]);
+            var w = Math.min(Math.abs(pt[0] - drag.startX), v[2] - x);
+            var h = Math.min(Math.abs(pt[1] - drag.startY), v[3] - y);
+            if (w > 2 || h > 2) { drag.moved = true; }
+            drag.box = { x: x, y: y, w: w, h: h };
+            positionBand(drag.band, x, y, Math.max(w, 1), Math.max(h, 1));
+        } else if (drag.mode === 'move') {
+            drag.el.x = drag.x0 + (pt[0] - drag.startX);
+            drag.el.y = drag.y0 + (pt[1] - drag.startY);
+            clampToPage(drag.el);
+            renderOverlay();
+        } else if (drag.mode === 'resize') {
+            // The anchored corner stays put; which user-space edges move
+            // depends on the page rotation (see resizeAnchor).
+            var el = drag.el;
+            var w, h;
+            switch (drag.rot) {
+                case 90:  // anchored: left + bottom edges
+                    w = clamp(pt[0] - el.x, 4, 4096);
+                    h = clamp(pt[1] - el.y, 4, 4096);
+                    break;
+                case 180: // anchored: right + bottom edges
+                    w = clamp(drag.anchor.x - pt[0], 4, 4096);
+                    el.x = drag.anchor.x - w;
+                    h = clamp(pt[1] - el.y, 4, 4096);
+                    break;
+                case 270: // anchored: right + top edges
+                    w = clamp(drag.anchor.x - pt[0], 4, 4096);
+                    el.x = drag.anchor.x - w;
+                    h = clamp(drag.anchor.y - pt[1], 4, 4096);
+                    el.y = drag.anchor.y - h;
+                    break;
+                default:  // 0: anchored: left + top edges
+                    w = clamp(pt[0] - el.x, 4, 4096);
+                    h = clamp(drag.anchor.y - pt[1], 4, 4096);
+                    break;
+            }
+            el.w = w;
+            el.h = h;
+            clampToPage(el);
+            renderOverlay();
+        }
+    });
+
+    overlay.addEventListener('pointerup', function (e) {
+        if (!drag) { return; }
+        if (drag.mode === 'create') {
+            drag.band.remove();
+            var kind = drag.kind;
+            var defs = KIND_DEFAULTS[kind];
+            var x, y, w, h;
+            if (drag.moved && drag.box && drag.box.w >= 4 && drag.box.h >= 4 &&
+                RESIZABLE[kind]) {
+                x = drag.box.x; y = drag.box.y; w = drag.box.w; h = drag.box.h;
+            } else {
+                // Click (or a too-small drag, or a fixed-size kind): default
+                // box with its bottom-left at the click point.
+                x = drag.startX; y = drag.startY; w = defs.w; h = defs.h;
+            }
+            var el = createElement(kind, state.page, x, y, w, h);
+            state.elements.push(el);
+            setTool('select');
+            select(el.id);
+            hideMessages();
+        } else if (drag.mode === 'move' || drag.mode === 'resize') {
+            // The X/Y/W/H inputs went stale during the drag; refresh them.
+            renderProps();
+        }
+        drag = null;
+    });
+
+    overlay.addEventListener('pointercancel', function () {
+        if (drag && drag.mode === 'create') { drag.band.remove(); }
+        drag = null;
+    });
+
+    document.addEventListener('keydown', function (e) {
+        var tag = (document.activeElement && document.activeElement.tagName) || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') { return; }
+        if (e.key === 'Delete' || e.key === 'Backspace') {
+            if (state.selectedId != null) {
+                e.preventDefault();
+                deleteSelected();
+            }
+        } else if (e.key === 'Escape') {
+            select(null);
+        }
+    });
+
+    // ------------------------------------------------------------ pdf loading
+
+    async function loadFile(file) {
+        hideMessages();
+        try {
+            var buf = await file.arrayBuffer();
+            var pdf = await pdfjsLib.getDocument(
+                Object.assign({ data: buf }, PDFJS_OPTIONS)).promise;
+            state.file = file;
+            state.pdf = pdf;
+            state.pageCount = pdf.numPages;
+            state.page = 1;
+            state.scale = 1;
+            state.elements = [];
+            state.selectedId = null;
+            state.views = {};
+            cachePageViews(pdf); // fire-and-forget; clampToPage falls back meanwhile
+            uploadPanel.classList.remove('d-none');
+            editorPanel.classList.remove('d-none');
+            uploadHint.textContent = 'Editing "' + file.name + '" (' +
+                formatBytes(file.size) + ', ' + pdf.numPages +
+                ' page' + (pdf.numPages === 1 ? '' : 's') + ').';
+            uploadHint.classList.remove('d-none');
+            await renderPage();
+            renderProps();
+            setTool('select');
+        } catch (err) {
+            showError('That file could not be opened as a PDF' +
+                (err && err.message ? ': ' + err.message : '.'));
+        }
+    }
+
+    fileInput.addEventListener('change', function () {
+        var file = fileInput.files[0];
+        if (!file) { return; }
+        if (data.maxBytes && file.size > data.maxBytes) {
+            fileInput.value = '';
+            showError('"' + file.name + '" is ' + formatBytes(file.size) +
+                ', over the limit of ' + formatBytes(data.maxBytes) + '.');
+            return;
+        }
+        loadFile(file);
+    });
+
+    // ------------------------------------------------------------- toolbar
+
+    document.getElementById('pagePrev').addEventListener('click', function () {
+        if (state.page > 1) { state.page--; renderPage(); }
+    });
+    document.getElementById('pageNext').addEventListener('click', function () {
+        if (state.page < state.pageCount) { state.page++; renderPage(); }
+    });
+
+    function setScale(scale) {
+        state.scale = clamp(scale, 0.25, 4);
+        renderPage();
+    }
+    document.getElementById('zoomIn').addEventListener('click', function () {
+        setScale(state.scale * 1.25);
+    });
+    document.getElementById('zoomOut').addEventListener('click', function () {
+        setScale(state.scale / 1.25);
+    });
+    zoomLabel.addEventListener('click', function () { setScale(1); });
+
+    var replaceBtn = document.getElementById('replaceBtn');
+    if (replaceBtn) {
+        replaceBtn.addEventListener('click', function () {
+            uploadPanel.classList.toggle('d-none');
+        });
+    }
+
+    // -------------------------------------------------------------- download
+
+    form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        if (!state.file) {
+            showError('Choose a PDF to edit first.');
+            return;
+        }
+
+        // Mirror the server's text-required rules (PdfFormElementParser) so
+        // an empty note or page text fails here with the same message
+        // instead of costing a round-trip 400. The remaining rules (name
+        // charset, uniqueness, the reserved "Off" state, option/range
+        // limits) are NOT re-checked here — the server rejects those with a
+        // clear per-element message that showError surfaces verbatim.
+        for (var i = 0; i < state.elements.length; i++) {
+            var el = state.elements[i];
+            if ((el.kind === 'note' || el.kind === 'page-text') && !el.text.trim()) {
+                showError('Element ' + (i + 1) + ': ' +
+                    (el.kind === 'note' ? 'a sticky note needs text.' : 'page text needs content.'));
+                return;
+            }
+        }
+
+        elementsField.value = JSON.stringify(state.elements.map(toDto));
+        downloadBtn.disabled = true;
+        downloadBtn.textContent = 'Editing\u2026';
+        try {
+            var response = await fetch(window.location.href, {
+                method: 'POST',
+                body: new FormData(form),
+            });
+
+            if (response.ok) {
+                var blob = await response.blob();
+                var disposition = response.headers.get('Content-Disposition') || '';
+                var match = /filename\*=(?:UTF-8'')?([^;]+)/i.exec(disposition);
+                var downloadName = match
+                    ? decodeURIComponent(match[1].replace(/"/g, ''))
+                    : 'document-edited.pdf';
+                var link = document.createElement('a');
+                link.href = URL.createObjectURL(blob);
+                link.download = downloadName;
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                // Safari/Firefox may start the blob download asynchronously;
+                // revoking immediately can abort it.
+                setTimeout(function () { URL.revokeObjectURL(link.href); }, 10000);
+                showSuccess('Done \u2014 "' + downloadName + '" (' + formatBytes(blob.size) +
+                    ') should start downloading.');
+            } else {
+                var message = 'The edit failed.';
+                try {
+                    var payload = await response.json();
+                    if (payload && payload.error) {
+                        message = payload.error;
+                    }
+                } catch (ignored) {
+                    // non-JSON error response; keep the generic message
+                }
+                showError(message);
+            }
+        } catch (networkError) {
+            showError('Network error: ' + networkError.message);
+        } finally {
+            downloadBtn.disabled = false;
+            downloadBtn.textContent = 'Download edited PDF';
+        }
+    });
+
+    // Keep the stage from scrolling away mid-drag on touch devices.
+    stage.addEventListener('touchstart', function (e) {
+        if (drag) { e.preventDefault(); }
+    }, { passive: false });
+})();

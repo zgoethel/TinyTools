@@ -39,6 +39,31 @@ internal static class TestFiles
     public static async Task<byte[]> BuildPdfAsync(params string[] lines) =>
         await ConvertDocumentAsync(BuildDocx(lines), Formats.Docx, Formats.Pdf);
 
+    /// <summary>
+    /// Builds a PDF with one paragraph per page (explicit page breaks), for
+    /// tests that need a deterministic multi-page fixture.
+    /// </summary>
+    public static async Task<byte[]> BuildPagedPdfAsync(int pageCount)
+    {
+        using var buffer = new MemoryStream();
+        using (var document = WordprocessingDocument.Create(buffer, WordprocessingDocumentType.Document))
+        {
+            var main = document.AddMainDocumentPart();
+            var body = main.Document = new Document();
+            var bodyElement = body.AppendChild(new Body());
+            for (var i = 0; i < pageCount; i++)
+            {
+                bodyElement.Append(new Paragraph(new Run(new Text($"Fixture page {i + 1}."))));
+                if (i < pageCount - 1)
+                {
+                    bodyElement.Append(new Paragraph(new Run(new Break { Type = BreakValues.Page })));
+                }
+            }
+        }
+
+        return await ConvertDocumentAsync(buffer.ToArray(), Formats.Docx, Formats.Pdf);
+    }
+
     /// <summary>Runs one headless LibreOffice conversion (fixture building + reuse).</summary>
     public static async Task<byte[]> ConvertDocumentAsync(
         byte[] input, ConversionFormat from, ConversionFormat to)

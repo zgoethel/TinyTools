@@ -143,3 +143,162 @@ body {
 .card {
   --bs-card-bg: #fff;
 }
+
+/* ---- /pdf-editor ----
+   The editor is a canvas + an absolutely-positioned DOM overlay; element
+   boxes are styled per kind so the preview approximates what the server
+   writes (Base-14 Helvetica appearances, black checkbox/radio glyphs,
+   yellow sticky notes). Brand accent marks selection/creation. */
+.pdf-stage {
+  background: #eceae6;
+  border: 1px solid #ddd8d0;
+  border-radius: 0.5rem;
+  padding: 1rem;
+  overflow: auto;
+  max-height: 72vh;
+  min-width: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#pageWrap {
+  background: #fff;
+  box-shadow: 0 2px 14px rgba(36, 49, 46, 0.28);
+}
+
+#overlay {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+
+#overlay.creating {
+  cursor: crosshair;
+}
+
+.pdf-el {
+  position: absolute;
+  box-sizing: border-box;
+  cursor: move;
+}
+
+.pdf-el.create-band {
+  border: 1.5px dashed var(--tt-accent);
+  background: var(--tt-accent-soft);
+  cursor: crosshair;
+  pointer-events: none;
+}
+
+.pdf-el.selected {
+  outline: 2px solid var(--tt-accent);
+  outline-offset: 1px;
+}
+
+.el-text-field,
+.el-dropdown {
+  border: 1.5px dashed var(--tt-accent);
+  background: rgba(255, 255, 255, 0.6);
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+  padding: 0 2px;
+}
+
+.el-text {
+  font-family: Helvetica, Arial, sans-serif;
+  overflow: hidden;
+  text-overflow: clip;
+}
+
+.dd-arrow {
+  margin-left: auto;
+  flex-shrink: 0;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid #444;
+}
+
+.el-checkbox,
+.el-radio {
+  border: 1.5px solid var(--tt-accent);
+  background: rgba(255, 255, 255, 0.75);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--tt-ink);
+}
+
+.el-checkbox svg {
+  width: 74%;
+  height: 74%;
+}
+
+.el-radio {
+  border-radius: 50%;
+}
+
+.radio-dot {
+  width: 52%;
+  height: 52%;
+  border-radius: 50%;
+  background: var(--tt-accent);
+}
+
+.el-note {
+  background: #ffe98a;
+  border: 1px solid #d9b64e;
+  border-radius: 2px;
+  box-shadow: 1px 1px 3px rgba(36, 49, 46, 0.35);
+}
+
+.el-page-text {
+  border: 1.5px dashed transparent;
+  display: flex;
+  align-items: flex-start;
+  overflow: hidden;
+}
+
+.el-page-text.selected {
+  border-color: var(--tt-accent);
+}
+
+.pt-text {
+  font-family: Helvetica, Arial, sans-serif;
+  white-space: pre;
+  width: max-content;
+}
+
+.resize-handle {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 11px;
+  height: 11px;
+  background: #fff;
+  border: 1.5px solid var(--tt-accent);
+  border-radius: 2px;
+  cursor: nwse-resize;
+}
+
+.pdf-props {
+  width: 19rem;
+  flex-shrink: 0;
+  background: #fff;
+  border: 1px solid #ddd8d0;
+  border-radius: 0.5rem;
+  padding: 0.85rem;
+}
+
+.pdf-toolbar .tool-btn.active {
+  background-color: var(--tt-accent);
+  border-color: var(--tt-accent);
+  color: #fff;
+}
+
+.color-input {
+  width: 3.5rem;
+  padding: 0.1rem 0.2rem;
+}

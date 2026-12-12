@@ -139,3 +139,36 @@ written back). Three modes:
   scale until the output fits, re-encoding and stripping metadata. The page
   tells you which case applies before you submit. Animated GIFs keep their
   frames; ICO output is capped at 256x256.
+
+## PDF form editor (`/pdf-editor`)
+
+A WYSIWYG editor for adding fillable form fields to an existing PDF — no
+desktop PDF software needed. Upload a PDF, the page renders it (pdf.js), and
+you place elements directly on the document:
+
+- **Text fields**, **checkboxes**, **radio groups** and **dropdowns** — drag
+  a box or click to drop the default size, then fine-tune everything
+  (name, value/options, font size, color, exact X/Y/W/H) in the property
+  panel. Radio options with the same group name form one group; each new
+  radio joins the most recently added radio's group, so consecutive
+  placements build one option list.
+- **Sticky notes** (fixed 24×24 pt, like real PDF annotations) and **page
+  text** (multiline text drawn onto the page).
+- Move, resize and delete placed elements (drag to move, corner handle to
+  resize, `Delete` key removes the selection); zoom (25–400%) and page
+  navigation included. Rotated pages (`/Rotate 90` etc.) are fully
+  supported.
+
+*Download edited PDF* posts the upload plus your element list; the server
+writes real AcroForm widgets (standard fields — they work in Adobe Acrobat,
+Preview, Chrome, …), the annotations and the page text, and returns
+`<name>-edited.pdf` as a download. Everything runs in-process (PdfSharp,
+MIT); the PDF never leaves the server except as the download.
+
+Limitations: this tool **adds** elements — it does not edit or remove
+content that is already in the PDF (including pre-existing form fields,
+which are left untouched), appearances use the built-in Helvetica font
+(no embedding) so text must be Western-script (page text with other
+characters is rejected), PDFs over 1000 pages are rejected by the same
+guard the other PDF tools use (even when you added nothing), and
+encrypted PDFs are rejected.

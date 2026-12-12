@@ -46,6 +46,10 @@ public class IndexModel : PageModel
             "Resize images",
             "Scale an image by resolution, percentage, or target file size.",
             "/resize"),
+        new ConversionCard(
+            "PDF form editor",
+            "Add fillable form fields, sticky notes and page text to a PDF.",
+            "/pdf-editor"),
     ];
 
     public void OnGet()

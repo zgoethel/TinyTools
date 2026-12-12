@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http.Features;
 using TinyTools.Web.Tools;
 using TinyTools.Web.Tools.Converters;
+using TinyTools.Web.Tools.PdfFormEditor;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -39,6 +40,9 @@ builder.Services.AddSingleton<RasterToSvgConverter>();
 // The /resize tool is not a from->to conversion, so it sits outside the
 // registry; it shares the raster plumbing and upload limits.
 builder.Services.AddSingleton<ImageResizeService>();
+// The PDF form editor is likewise not a from->to conversion; it shares the
+// upload limits and the PdfMaxPages page-count guard.
+builder.Services.AddSingleton<PdfFormEditorService>();
 builder.Services.AddSingleton(sp => new ConversionRegistry(
 [
     // One family route covers every document x document pair (doc, DOCX,
