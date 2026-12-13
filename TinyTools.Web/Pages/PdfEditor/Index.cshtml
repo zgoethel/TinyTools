@@ -28,8 +28,12 @@
             <input type="file" id="fileInput" name="file" class="form-control"
                    accept="application/pdf,.pdf" />
         </div>
-        <p id="uploadHint" class="form-text mb-0 d-none"></p>
     </div>
+
+    @* Lives OUTSIDE the upload panel: once a PDF loads the panel hides
+       (the toolbar's Upload button re-opens the picker directly), but the
+       "Editing …" line must stay visible to say what is loaded. *@
+    <p id="uploadHint" class="text-muted small mb-3 d-none"></p>
 
     <div id="editorPanel" class="d-none">
         @* Cohesive toolbar bar: grouped icon controls (tools / snap+zoom /
@@ -161,15 +165,15 @@
             </div>
 
             <div class="bar-actions">
-                <button type="button" class="bar-btn bar-btn-label" id="replaceBtn"
-                        title="Choose a different PDF">
+                <button type="button" class="bar-btn bar-btn-label" id="uploadBtn"
+                        title="Upload another PDF">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
                         <polyline points="17 8 12 3 7 8" />
                         <line x1="12" y1="3" x2="12" y2="15" />
                     </svg>
-                    <span class="bar-label">Replace</span>
+                    <span class="bar-label">Upload</span>
                 </button>
                 <button type="submit" class="bar-btn bar-btn-primary bar-btn-label" id="downloadBtn"
                         title="Download the edited PDF">

@@ -201,8 +201,13 @@ touching the project. See README.md for user-facing setup.
   `.bar-group` sections (tools / snap+zoom / pages) + right-aligned actions;
   tool buttons keep the `.tool-btn` + `data-tool` contract (inline
   Feather-style SVGs, no icon dep), the grid toggle is `#gridToggle`
-  (`aria-pressed`), and the download/replace buttons carry `.bar-label`
-  spans — JS updates the label textContent, never the button's.
+  (`aria-pressed`), and the download/upload buttons carry `.bar-label`
+  spans — JS updates the label textContent, never the button's. The
+  **Upload** button calls `fileInput.click()` directly (the input lives in
+  the upload panel, which `loadFile` hides once the page renders — only
+  after success, so a render error leaves the upload UI in place); the
+  `#uploadHint` "Editing …" line lives OUTSIDE that panel so it survives
+  the hide.
   **Snapping**: `GRID_SIZE` = 10 pt, element-snap threshold `SNAP_PX` = 6
   CSS px (÷ `state.scale`); element snap aligns box edges+centers of other
   same-page elements and wins over grid snap; resize snaps only the

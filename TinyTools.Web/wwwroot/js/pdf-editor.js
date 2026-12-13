@@ -1215,13 +1215,16 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
             state.selectedId = null;
             state.views = {};
             cachePageViews(pdf); // fire-and-forget; clampToPage falls back meanwhile
-            uploadPanel.classList.remove('d-none');
             editorPanel.classList.remove('d-none');
             uploadHint.textContent = 'Editing "' + file.name + '" (' +
                 formatBytes(file.size) + ', ' + pdf.numPages +
                 ' page' + (pdf.numPages === 1 ? '' : 's') + ').';
             uploadHint.classList.remove('d-none');
             await renderPage();
+            // The upload panel's job is done once the page renders — hide it
+            // (only AFTER success, so a render error leaves the upload UI in
+            // place). The toolbar Upload button re-opens the picker directly.
+            uploadPanel.classList.add('d-none');
             renderProps();
             setTool('select');
         } catch (err) {
@@ -1270,10 +1273,13 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
     });
     zoomLabel.addEventListener('click', function () { setScale(1); });
 
-    var replaceBtn = document.getElementById('replaceBtn');
-    if (replaceBtn) {
-        replaceBtn.addEventListener('click', function () {
-            uploadPanel.classList.toggle('d-none');
+    // "Upload" opens the native file picker directly — the file input can
+    // stay inside the hidden upload panel (programmatic .click() works on
+    // display:none inputs), so there is no intermediate toggle state.
+    var uploadBtn = document.getElementById('uploadBtn');
+    if (uploadBtn) {
+        uploadBtn.addEventListener('click', function () {
+            fileInput.click();
         });
     }
 
