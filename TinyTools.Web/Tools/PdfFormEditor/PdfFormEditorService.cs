@@ -388,9 +388,21 @@ file sealed class WidgetWriter
         var (r, g, b) = PdfFormElementParser.ParseColor(element.Color, 0);
         var colorOp = $"{Fmt(r / 255.0)} {Fmt(g / 255.0)} {Fmt(b / 255.0)} rg";
 
+        // Placeholder mode: Value is hint text, not the field's value —
+        // /V stays empty and the hint is drawn in gray so fillers can see
+        // it isn't real and can type over it without clearing anything.
+        // /DA deliberately keeps the chosen color: once a filler types,
+        // viewers regenerate the appearance from /DA and the text comes
+        // out in the configured color, not gray.
+        var value = element.Placeholder ? "" : element.Value ?? "";
+        // The appearance draws the HINT text in placeholder mode (gray) —
+        // not the (empty) /V value.
+        var drawnText = element.Placeholder ? element.Value ?? "" : value;
+        var textColor = element.Placeholder ? "0.55 0.55 0.55 rg" : colorOp;
+
         var widget = NewWidget(page, rect, "/Tx");
         widget.Elements.Add("/T", FieldString(element.Name!));
-        widget.Elements.Add("/V", FieldString(element.Value ?? ""));
+        widget.Elements.Add("/V", FieldString(value));
 
         // A box shorter than the configured font size would push the drawn
         // baseline below the clip; shrink what we render (both /DA and the
@@ -406,9 +418,9 @@ file sealed class WidgetWriter
         // appearance-painting viewers show nothing at all.
         var content = WinAnsi.Encode(
             BorderOps(element.W, element.H) + " " +
-            $"BT /F1 {Fmt(fontSize)} Tf {colorOp} " +
+            $"BT /F1 {Fmt(fontSize)} Tf {textColor} " +
             $"1 0 0 1 2 {Fmt((element.H - fontSize) / 2)} Tm " +
-            $"{WinAnsi.Literal(element.Value ?? "")} Tj ET");
+            $"{WinAnsi.Literal(drawnText)} Tj ET");
         AttachAppearance(widget, rect, content, "/N");
 
         _doc.Internals.AddObject(widget);

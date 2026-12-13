@@ -35,6 +35,12 @@ public sealed record PdfFormElement(
     public string? Name { get; init; }
     public string? Value { get; init; }
     public bool ReadOnly { get; init; }
+    /// <summary>
+    /// When true, <see cref="Value"/> is placeholder (hint) text: drawn in
+    /// gray inside the appearance but NOT stored as the field value, so
+    /// fillers can type without clearing it first.
+    /// </summary>
+    public bool Placeholder { get; init; }
     public bool Checked { get; init; }
     public string? Group { get; init; }
     public string? State { get; init; }
@@ -83,6 +89,9 @@ public sealed class PdfFormElementDto
 
     [JsonPropertyName("readOnly")]
     public bool ReadOnly { get; set; }
+
+    [JsonPropertyName("placeholder")]
+    public bool Placeholder { get; set; }
 
     [JsonPropertyName("checked")]
     public bool Checked { get; set; }
@@ -249,6 +258,13 @@ public static class PdfFormElementParser
                         $"{MaxFieldValueLength} characters.");
                 }
 
+                if (dto.Placeholder && string.IsNullOrWhiteSpace(dto.Value))
+                {
+                    throw new ConversionException(
+                        $"Element {position}: a placeholder needs text — " +
+                        "uncheck it for an empty value.");
+                }
+
                 break;
 
             case PdfFormElementKind.Checkbox:
@@ -309,6 +325,7 @@ public static class PdfFormElementParser
             Name = dto.Name?.Trim(),
             Value = dto.Value,
             ReadOnly = dto.ReadOnly,
+            Placeholder = dto.Placeholder,
             Checked = dto.Checked,
             Group = dto.Group?.Trim(),
             State = dto.State?.Trim(),

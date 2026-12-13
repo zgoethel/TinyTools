@@ -151,7 +151,10 @@ you place elements directly on the document:
   (name, value/options, font size, color, exact X/Y/W/H) in the property
   panel. Radio options with the same group name form one group; each new
   radio joins the most recently added radio's group, so consecutive
-  placements build one option list.
+  placements build one option list. Text fields have a **placeholder**
+  option: the text is drawn inside the field in gray as a hint but is
+  *not* stored as the field's value, so fillers can type straight over it
+  without selecting and deleting anything first.
 - **Sticky notes** (fixed 24×24 pt, like real PDF annotations) and **page
   text** (multiline text drawn onto the page).
 - Move, resize and delete placed elements (drag to move, corner handle to
@@ -178,4 +181,8 @@ characters is rejected), PDFs over 1000 pages are rejected by the same
 guard the other PDF tools use (even when you added nothing), and
 encrypted PDFs are rejected. Open the result in **Acrobat, Chrome or
 Firefox** to see and fill the fields — macOS Preview does not render
-AcroForm widgets at all.
+AcroForm widgets at all. Viewers that regenerate a field's appearance
+from its (empty) value while you type may drop the gray placeholder
+hint at that moment; pdf.js's interactive form mode (Firefox) ignores
+appearance streams entirely, so it shows the hint only until you focus
+the field.

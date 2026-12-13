@@ -156,9 +156,25 @@ body {
   padding: 1rem;
   overflow: auto;
   max-height: 72vh;
+  /* flex-basis 0, NOT auto: the stage's content (a zoomed canvas can be
+     thousands of px) must not feed the flex line-breaking algorithm — with
+     basis auto it forces the properties panel to wrap below the stage on
+     any window narrower than the canvas, stranding the panel under the
+     72vh stage. Basis 0 keeps the panel a sidebar at any width; the stage
+     scrolls internally (min-width: 0 + overflow: auto). */
+  flex-basis: 0;
   min-width: 0;
   user-select: none;
   -webkit-user-select: none;
+}
+
+/* Phone-ish widths: stack instead — the stage goes full width and the
+   panel drops below it (scroll-reachable; the sidebar layout above only
+   works when ~19rem of panel + a usable stage fit side by side). */
+@media (max-width: 36rem) {
+  .pdf-stage {
+    flex-basis: 100%;
+  }
 }
 
 #pageWrap {
@@ -196,11 +212,13 @@ body {
 
 .el-text-field,
 .el-dropdown {
+  /* NO overflow:hidden here: it would clip the resize handle (a child
+     positioned outside the box) down to a ~5px sliver of hit area. The
+     text child (.el-text) clips itself instead. */
   border: 1.5px dashed var(--tt-accent);
   background: rgba(255, 255, 255, 0.6);
   display: flex;
   align-items: center;
-  overflow: hidden;
   white-space: nowrap;
   padding: 0 2px;
 }
@@ -209,6 +227,14 @@ body {
   font-family: Helvetica, Arial, sans-serif;
   overflow: hidden;
   text-overflow: clip;
+  /* Flex items default to min-width:auto, which lets a long unbroken
+     string push the span past the box; clamp both axes so the span's own
+     overflow:hidden does the clipping the old parent rule used to (the
+     vertical clamp mirrors the server's font-size-to-box clamp — a big
+     font in a short box must not spill out of the dashed border). */
+  min-width: 0;
+  max-width: 100%;
+  max-height: 100%;
 }
 
 .dd-arrow {
@@ -255,10 +281,11 @@ body {
 }
 
 .el-page-text {
+  /* No overflow:hidden — same resize-handle clipping reason as
+     .el-text-field; .pt-text clips itself. */
   border: 1.5px dashed transparent;
   display: flex;
   align-items: flex-start;
-  overflow: hidden;
 }
 
 .el-page-text.selected {
@@ -269,14 +296,22 @@ body {
   font-family: Helvetica, Arial, sans-serif;
   white-space: pre;
   width: max-content;
+  /* Self-clipping (the parent .el-page-text no longer clips, so the
+     resize handle stays hittable); max-content width is capped here. */
+  max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
 }
 
 .resize-handle {
   position: absolute;
-  right: -6px;
-  bottom: -6px;
-  width: 11px;
-  height: 11px;
+  right: -6.5px;
+  bottom: -6.5px;
+  /* Centered on the corner and big enough to grab: the old 11px handle
+     sat half outside the box and (before the overflow:hidden fix) only
+     its inner sliver was hit-testable. */
+  width: 13px;
+  height: 13px;
   background: #fff;
   border: 1.5px solid var(--tt-accent);
   border-radius: 2px;

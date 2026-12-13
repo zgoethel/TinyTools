@@ -127,6 +127,8 @@ public class PdfFormEditorServiceTests
     [InlineData("""{"kind":"page-text","page":1,"x":72,"y":700,"text":""}""", "needs content")]
     [InlineData("""{"kind":"stamp","page":1,"x":72,"y":700,"w":10,"h":10}""", "unknown kind")]
     [InlineData("""{"kind":"text-field","page":1,"x":72,"y":700,"w":200,"h":22,"name":"æøå","value":""}""", "printable ASCII")]
+    [InlineData("""{"kind":"text-field","page":1,"x":72,"y":700,"w":200,"h":22,"name":"f","value":"","placeholder":true}""", "placeholder needs text")]
+    [InlineData("""{"kind":"text-field","page":1,"x":72,"y":700,"w":200,"h":22,"name":"f","value":"   ","placeholder":true}""", "placeholder needs text")]
     public async Task InvalidElements_AreRejected(string elementJson, string expectedFragment)
     {
         var pdf = await FixtureAsync();
@@ -280,6 +282,37 @@ public class PdfFormEditorServiceTests
         var raw = Encoding.Latin1.GetString(edited);
         var count = System.Text.RegularExpressions.Regex.Matches(raw, "0\\.749 w").Count;
         Assert.Equal(2, count);
+    }
+
+    [Fact]
+    public async Task PlaceholderTextField_EmptyValueAndGrayHint()
+    {
+        var pdf = await FixtureAsync();
+        var edited = await EditAsync(pdf, ElementJson(
+            """{"kind":"text-field","page":1,"x":72,"y":700,"w":200,"h":22,"name":"ph","value":"Your name here","placeholder":true,"fontSize":11,"color":"#1a1a1a"}"""));
+
+        // The hint is NOT the field value: /V must stay empty so the
+        // filler types straight over it without clearing anything.
+        using var document = PdfDocument.Open(edited);
+        Assert.True(document.TryGetForm(out var acroForm));
+        var field = Assert.Single(AcroFormExtensions.GetFields(acroForm).OfType<AcroTextField>(),
+            f => NameOf(f) == "ph");
+        Assert.True(string.IsNullOrEmpty(field.Value));
+
+        // The appearance stream draws the hint text in gray (0.55 0.55 0.55)
+        // while /DA keeps the CHOSEN color (#1a1a1a -> 26/255 = 0.1 after
+        // Fmt rounding): viewers regenerate the appearance from /DA once a
+        // filler types, so typed text must come out in the configured color,
+        // not gray.
+        var raw = Encoding.Latin1.GetString(edited);
+        Assert.Contains("0.55 0.55 0.55 rg", raw);
+        // The gray op alone is not enough: the appearance must DRAW the hint
+        // text (a regression once shipped `() Tj` — gray but blank).
+        Assert.Contains("(Your name here) Tj", raw);
+        // (/DA may be serialized with or without parentheses around the
+        // literal — the content is what matters.)
+        Assert.Matches(
+            @"/DA\s*\(?\s*/Helv 11 Tf 0\.1 0\.1 0\.1 rg", raw);
     }
 
     [Fact]

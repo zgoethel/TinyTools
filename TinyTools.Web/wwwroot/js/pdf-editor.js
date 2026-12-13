@@ -466,6 +466,7 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
                 el.name = suggestName('field');
                 el.value = '';
                 el.readOnly = false;
+                el.placeholder = false;
                 break;
             case 'checkbox':
                 el.name = suggestName('checkbox');
@@ -513,6 +514,7 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
                 dto.name = el.name;
                 dto.value = el.value;
                 dto.readOnly = el.readOnly;
+                dto.placeholder = el.placeholder;
                 break;
             case 'checkbox':
                 dto.name = el.name;
@@ -614,9 +616,13 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
             case 'dropdown': {
                 var span = document.createElement('span');
                 span.className = 'el-text';
-                span.textContent = el.kind === 'text-field' ? (el.value || '') : (el.selected || '');
+                var text = el.kind === 'text-field' ? (el.value || '') : (el.selected || '');
+                span.textContent = text;
                 span.style.fontSize = el.fontSize * s + 'px';
-                span.style.color = el.color;
+                // Placeholder text is a gray hint, not a value (the server
+                // writes it that way); mirror it in the overlay.
+                span.style.color = (el.kind === 'text-field' && el.placeholder && text)
+                    ? '#8c8c8c' : el.color;
                 div.appendChild(span);
                 if (el.kind === 'dropdown') {
                     var arrow = document.createElement('span');
@@ -829,6 +835,19 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
                 frag.appendChild(propRow('Value', textInput(el.value, function (v) {
                     el.value = v; renderOverlay();
                 })));
+                var phWrap = document.createElement('div');
+                phWrap.className = 'form-check mb-2';
+                var phInput = checkInput(el.placeholder, function (v) {
+                    el.placeholder = v; renderOverlay();
+                });
+                phInput.id = 'propPlaceholder';
+                var phLabel = document.createElement('label');
+                phLabel.className = 'form-check-label small';
+                phLabel.htmlFor = 'propPlaceholder';
+                phLabel.textContent = 'Placeholder — gray hint text, not the field value';
+                phWrap.appendChild(phInput);
+                phWrap.appendChild(phLabel);
+                frag.appendChild(phWrap);
                 frag.appendChild(propRow('Font size (4-72)', numInput(el.fontSize, 4, 72, function (v) {
                     el.fontSize = v; renderOverlay();
                 }, 0.5)));
@@ -1278,6 +1297,11 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
             if ((el.kind === 'note' || el.kind === 'page-text') && !el.text.trim()) {
                 showError('Element ' + (i + 1) + ': ' +
                     (el.kind === 'note' ? 'a sticky note needs text.' : 'page text needs content.'));
+                return;
+            }
+            if (el.kind === 'text-field' && el.placeholder && !el.value.trim()) {
+                showError('Element ' + (i + 1) +
+                    ': a placeholder needs text — uncheck it for an empty value.');
                 return;
             }
         }

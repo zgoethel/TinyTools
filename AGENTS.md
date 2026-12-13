@@ -158,7 +158,22 @@ touching the project. See README.md for user-facing setup.
   (`WinAnsi.IsEncodable` — content-stream text would otherwise silently
   become '?'); every widget appearance starts with `BorderOps` (a thin black
   border) — without it an EMPTY text field/dropdown renders as literally
-  nothing in appearance-painting viewers; field strings are WinAnsi when
+  nothing in appearance-painting viewers; text fields carry a
+  **placeholder** option (DTO `Placeholder` + validator: placeholder text
+  is required, blank/whitespace is rejected) that reuses `Value` as hint
+  text — `AddTextField` writes an empty `/V`, draws the hint in gray
+  (`0.55 0.55 0.55 rg`) and keeps the chosen color in `/DA` so viewers
+  that regenerate the appearance from `/DA` render TYPED text in the
+  configured color, not gray (client mirrors: gray `#8c8c8c` overlay +
+  pre-submit blank check). Viewer caveat: viewers regenerating from the
+  empty `/V` may drop the hint mid-typing, and pdf.js forms-mode
+  (Firefox) ignores appearances so it never shows the hint;
+  placeholder + read-only is deliberately ALLOWED (acts as a static
+  label: `/Ff 1` + empty `/V` + gray hint) — and since a hint exists
+  ONLY in the appearance stream, a non-WinAnsi hint renders as '?' with
+  no `/V` fallback (same Encode path as values, but with nothing behind
+  it);
+  field strings are WinAnsi when
   single-byte-safe else UTF-16BE (`FieldString`), names/groups/states/options
   restricted to printable ASCII; the elements JSON is length-capped
   (`MaxElementsJsonLength`, 32 MB) before deserialization; a malformed
@@ -206,6 +221,19 @@ touching the project. See README.md for user-facing setup.
   from `convertToViewportPoint(0,0)` + `GRID_SIZE * scale` — one formula
   covers all rotations; `renderOverlay` re-renders element DOM, so client
   code holding an `.pdf-el` reference across a re-render must re-query.
+  **Overlay CSS quirks** (all observed): the corner `.resize-handle`
+  (13 px, centered on the corner via `right/bottom: -6.5px`) must NOT sit
+  under an ancestor with `overflow: hidden` — that clipped it to a ~5×5 px
+  hittable sliver; `.el-text-field`/`.el-dropdown`/`.el-page-text` keep
+  `overflow: visible` and clip their own text instead (`.el-text`
+  `min-width: 0; max-width: 100%`, `.pt-text` `max-width/max-height: 100%;
+  overflow: hidden`). Do NOT extend the handle's hit area with `::after` —
+  it would cover the whole 16×16 checkbox and break move-drag. The
+  properties panel is a flex sibling of the stage; `.pdf-stage` needs
+  `flex-basis: 0` or its content-based basis pushes the panel to wrap
+  below the 72vh stage (panel invisible when zoomed/narrow) — internal
+  stage scrolling already handles big canvases; `@media (max-width: 36rem)`
+  stacks them instead.
 - Converters apply back-pressure with static `SemaphoreSlim(1,1)` gates (one
   conversion per handler at a time): PDF→DOCX and PDF→TXT keep upload
   buffer + parsed PDF + output document in memory, and
