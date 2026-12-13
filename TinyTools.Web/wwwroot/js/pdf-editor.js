@@ -1287,9 +1287,20 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
     // "Upload" opens the native file picker directly — the file input can
     // stay inside the hidden upload panel (programmatic .click() works on
     // display:none inputs), so there is no intermediate toggle state.
+    // Picking a new file RESETS the editor (loadFile wipes state.elements),
+    // so when a document is already open, confirm first — the prompt names
+    // the file and counts the placed elements so the loss is concrete.
     var uploadBtn = document.getElementById('uploadBtn');
     if (uploadBtn) {
         uploadBtn.addEventListener('click', function () {
+            if (state.file && !window.confirm(
+                'Upload another PDF? "' + state.file.name + '" will be closed' +
+                (state.elements.length === 0 ? '.' :
+                    ' and its ' + state.elements.length +
+                    ' placed element' + (state.elements.length === 1 ? '' : 's') +
+                    ' discarded.'))) {
+                return;
+            }
             fileInput.click();
         });
     }

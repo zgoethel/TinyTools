@@ -214,7 +214,10 @@ touching the project. See README.md for user-facing setup.
   the upload panel, which `loadFile` hides once the page renders — only
   after success, so a render error leaves the upload UI in place); the
   `#uploadHint` "Editing …" line lives OUTSIDE that panel so it survives
-  the hide.
+  the hide. Picking a new file resets the editor (`loadFile` wipes
+  `state.elements`), so Upload confirms via `window.confirm` whenever a
+  document is already open, naming the file and counting the placed
+  elements.
   **Snapping**: `GRID_SIZE` = 10 pt, element-snap threshold `SNAP_PX` = 6
   CSS px (÷ `state.scale`); element snap aligns box edges+centers of other
   same-page elements and wins over grid snap; resize snaps only the
