@@ -38,8 +38,17 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
     var propsBody = document.getElementById('propsBody');
     var elementsField = document.getElementById('elementsField');
     var downloadBtn = document.getElementById('downloadBtn');
+    var downloadLabel = downloadBtn.querySelector('.bar-label');
     var pageInfo = document.getElementById('pageInfo');
     var zoomLabel = document.getElementById('zoomReset');
+    var gridLayer = document.getElementById('gridLayer');
+    var gridToggle = document.getElementById('gridToggle');
+
+    // Grid pitch in PDF points (the overlay + snap math share it) and the
+    // element snap/align threshold in CSS pixels (converted to user units
+    // per drag via the current scale).
+    var GRID_SIZE = 10;
+    var SNAP_PX = 6;
 
     var PDFJS_OPTIONS = {
         cMapUrl: PDFJS_BASE + 'cmaps/',
@@ -92,6 +101,7 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
         views: {},         // 1-based page number -> unrotated [x1, y1, x2, y2]
         cssViewport: null, // viewport at CSS scale (coordinate math)
         renderToken: 0,    // guards against out-of-order async renders
+        grid: false,       // grid overlay + grid snapping on/off
     };
 
     var drag = null; // active pointer interaction (see overlay listeners)
@@ -199,6 +209,176 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
         el.h = clamp(el.h, 4, Math.min(4096, v[3] - v[1]));
         el.x = clamp(el.x, v[0], v[2] - el.w);
         el.y = clamp(el.y, v[1], v[3] - el.h);
+    }
+
+    // ------------------------------------------------------------- snapping
+
+    function snapGrid(value) {
+        return Math.round(value / GRID_SIZE) * GRID_SIZE;
+    }
+
+    // Align targets on one page: every OTHER element's left/right/center-x
+    // and bottom/top/center-y lines, in user space.
+    function snapLines(page, exceptId) {
+        var v = [];
+        var h = [];
+        state.elements.forEach(function (o) {
+            if (o.page !== page || o.id === exceptId) { return; }
+            v.push(o.x, o.x + o.w, o.x + o.w / 2);
+            h.push(o.y, o.y + o.h, o.y + o.h / 2);
+        });
+        return { v: v, h: h };
+    }
+
+    // Closest line to a value within the threshold, or null.
+    function bestSnap(value, lines, threshold) {
+        var best = null;
+        for (var i = 0; i < lines.length; i++) {
+            var delta = lines[i] - value;
+            if (Math.abs(delta) <= threshold &&
+                (!best || Math.abs(delta) < Math.abs(best.delta))) {
+                best = { delta: delta, line: lines[i] };
+            }
+        }
+        return best;
+    }
+
+    // Best snap across several candidate values (box edges + center) on one
+    // axis — the rigid box moves by the winner's delta.
+    function bestAxisSnap(values, lines, threshold) {
+        var best = null;
+        for (var i = 0; i < values.length; i++) {
+            var s = bestSnap(values[i], lines, threshold);
+            if (s && (!best || Math.abs(s.delta) < Math.abs(best.delta))) {
+                best = s;
+            }
+        }
+        return best;
+    }
+
+    // Aligns a moved/created box {x, y, w, h, page, id} to other elements on
+    // its page: each axis takes its closest edge/center match. Returns the
+    // wanted guide lines; the caller draws only the ones the box actually
+    // lands on after clamping (drawGuides).
+    function snapBoxToElements(box, threshold) {
+        var lines = snapLines(box.page, box.id);
+        var sx = bestAxisSnap([box.x, box.x + box.w / 2, box.x + box.w], lines.v, threshold);
+        var sy = bestAxisSnap([box.y, box.y + box.h / 2, box.y + box.h], lines.h, threshold);
+        if (sx) { box.x += sx.delta; }
+        if (sy) { box.y += sy.delta; }
+        return { v: sx ? sx.line : null, h: sy ? sy.line : null };
+    }
+
+    // Resizing snaps the edges that FOLLOW THE POINTER (per rotation:
+    // 0 right+bottom, 90 right+top, 180 left+top, 270 left+bottom); the
+    // anchored corner never moves, so the delta lands on w/h (and x/y for
+    // left/bottom edges). Element lines win; with none matched the grid
+    // takes over (no guide — the grid itself is the visual).
+    function applyResizeSnap(el, rot, threshold) {
+        var lines = snapLines(el.page, el.id);
+        var movingLeft = rot === 180 || rot === 270;
+        var movingBottom = rot === 0 || rot === 270;
+        var wanted = { v: null, h: null };
+
+        var vEdge = movingLeft ? el.x : el.x + el.w;
+        var vSnap = bestSnap(vEdge, lines.v, threshold);
+        var vTarget = vSnap ? vSnap.line : (state.grid ? snapGrid(vEdge) : vEdge);
+        var vDelta = vTarget - vEdge;
+        if (vDelta !== 0) {
+            if (movingLeft) { el.x += vDelta; el.w -= vDelta; }
+            else { el.w += vDelta; }
+            el.w = clamp(el.w, 4, 4096);
+        }
+        if (vSnap) { wanted.v = vSnap.line; }
+
+        var hEdge = movingBottom ? el.y : el.y + el.h;
+        var hSnap = bestSnap(hEdge, lines.h, threshold);
+        var hTarget = hSnap ? hSnap.line : (state.grid ? snapGrid(hEdge) : hEdge);
+        var hDelta = hTarget - hEdge;
+        if (hDelta !== 0) {
+            if (movingBottom) { el.y += hDelta; el.h -= hDelta; }
+            else { el.h += hDelta; }
+            el.h = clamp(el.h, 4, 4096);
+        }
+        if (hSnap) { wanted.h = hSnap.line; }
+
+        return wanted;
+    }
+
+    // --- guides + grid overlay ---------------------------------------------
+
+    function clearGuides() {
+        pageWrap.querySelectorAll('.snap-guide').forEach(function (g) { g.remove(); });
+    }
+
+    function addGuide(axis, value) {
+        var vp = state.cssViewport;
+        var v = state.view;
+        if (!vp || !v) { return; }
+        var a, b;
+        if (axis === 'v') {
+            a = vp.convertToViewportPoint(value, v[1]);
+            b = vp.convertToViewportPoint(value, v[3]);
+        } else {
+            a = vp.convertToViewportPoint(v[0], value);
+            b = vp.convertToViewportPoint(v[2], value);
+        }
+        // Under /Rotate 90/270 a user-space line maps onto the DISPLAY's
+        // other axis, so the guide's orientation follows the converted
+        // points, not the user axis (a hardcoded class would collapse the
+        // guide to a 0-length sliver at those rotations).
+        var vertical = Math.abs(b[0] - a[0]) < Math.abs(b[1] - a[1]);
+        var g = document.createElement('div');
+        g.className = 'snap-guide ' + (vertical ? 'v' : 'h');
+        if (vertical) {
+            g.style.left = Math.min(a[0], b[0]) + 'px';
+            g.style.top = '0px';
+            g.style.height = Math.abs(b[1] - a[1]) + 'px';
+        } else {
+            g.style.top = Math.min(a[1], b[1]) + 'px';
+            g.style.left = '0px';
+            g.style.width = Math.abs(b[0] - a[0]) + 'px';
+        }
+        pageWrap.appendChild(g);
+    }
+
+    // Guides are drawn only for lines the box truly lands on: clampToPage
+    // after a snap can push an edge off its line, and a guide would lie.
+    function drawGuides(box, wanted) {
+        clearGuides();
+        if (!wanted) { return; }
+        var eps = 0.011;
+        function honored(axis, values) {
+            var line = wanted[axis];
+            if (line == null) { return; }
+            if (values.some(function (v2) { return Math.abs(v2 - line) < eps; })) {
+                addGuide(axis, line);
+            }
+        }
+        honored('v', [box.x, box.x + box.w, box.x + box.w / 2]);
+        honored('h', [box.y, box.y + box.h, box.y + box.h / 2]);
+    }
+
+    // Paints the grid overlay: lines at user-space multiples of GRID_SIZE.
+    // Under any 90-degree rotation the two user axes map onto the display
+    // x/y axes (possibly swapped), but the pattern period is GRID_SIZE *
+    // scale in BOTH directions and the display position of user (0, 0) is
+    // the phase of both line families — one formula covers all rotations.
+    function renderGrid() {
+        if (!state.grid || !state.cssViewport) {
+            gridLayer.classList.remove('on');
+            return;
+        }
+        var period = GRID_SIZE * state.scale;
+        var o = state.cssViewport.convertToViewportPoint(0, 0);
+        var px = ((o[0] % period) + period) % period;
+        var py = ((o[1] % period) + period) % period;
+        var line = 'rgba(62, 110, 100, 0.20)';
+        gridLayer.style.backgroundImage =
+            'repeating-linear-gradient(to right, ' + line + ' 0 1px, transparent 1px ' + period + 'px),' +
+            'repeating-linear-gradient(to bottom, ' + line + ' 0 1px, transparent 1px ' + period + 'px)';
+        gridLayer.style.backgroundPosition = px + 'px ' + py + 'px, ' + px + 'px ' + py + 'px';
+        gridLayer.classList.add('on');
     }
 
     // Caches every page's view box so clamping works for elements whose page
@@ -412,6 +592,8 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
         document.getElementById('pagePrev').disabled = state.page <= 1;
         document.getElementById('pageNext').disabled = state.page >= state.pageCount;
         zoomLabel.textContent = Math.round(state.scale * 100) + '%';
+        clearGuides();
+        renderGrid();
         renderOverlay();
     }
 
@@ -855,20 +1037,50 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
         if (!drag) { return; }
         var pt = cssToPdf(e.clientX, e.clientY);
         var v = state.view;
+        // Ctrl (or Cmd) held during a drag bypasses grid + element snapping.
+        var bypass = e.ctrlKey || e.metaKey;
+        var threshold = SNAP_PX / state.scale;
 
         if (drag.mode === 'create') {
-            var x = clamp(Math.min(pt[0], drag.startX), v[0], v[2]);
-            var y = clamp(Math.min(pt[1], drag.startY), v[1], v[3]);
-            var w = Math.min(Math.abs(pt[0] - drag.startX), v[2] - x);
-            var h = Math.min(Math.abs(pt[1] - drag.startY), v[3] - y);
-            if (w > 2 || h > 2) { drag.moved = true; }
-            drag.box = { x: x, y: y, w: w, h: h };
-            positionBand(drag.band, x, y, Math.max(w, 1), Math.max(h, 1));
+            var rawW = Math.abs(pt[0] - drag.startX);
+            var rawH = Math.abs(pt[1] - drag.startY);
+            var ax = drag.startX, ay = drag.startY, ex = pt[0], ey = pt[1];
+            if (state.grid && !bypass) {
+                ax = snapGrid(ax); ay = snapGrid(ay);
+                ex = snapGrid(ex); ey = snapGrid(ey);
+            }
+            var x = clamp(Math.min(ax, ex), v[0], v[2]);
+            var y = clamp(Math.min(ay, ey), v[1], v[3]);
+            var w = Math.min(Math.abs(ex - ax), v[2] - x);
+            var h = Math.min(Math.abs(ey - ay), v[3] - y);
+            if (rawW > 2 || rawH > 2) { drag.moved = true; }
+            drag.box = { page: state.page, id: -1, x: x, y: y, w: w, h: h };
+            var createGuides = null;
+            if (!bypass) {
+                createGuides = snapBoxToElements(drag.box, threshold);
+                clampToPage(drag.box);
+            }
+            positionBand(drag.band, drag.box.x, drag.box.y,
+                Math.max(drag.box.w, 1), Math.max(drag.box.h, 1));
+            drawGuides(drag.box, createGuides);
         } else if (drag.mode === 'move') {
             drag.el.x = drag.x0 + (pt[0] - drag.startX);
             drag.el.y = drag.y0 + (pt[1] - drag.startY);
+            if (state.grid && !bypass) {
+                drag.el.x = snapGrid(drag.el.x);
+                drag.el.y = snapGrid(drag.el.y);
+            }
             clampToPage(drag.el);
+            // Element snap/align runs last so it wins over the grid; the
+            // clamp after it keeps the box on the page (a snapped edge that
+            // the clamp pushed off its line simply loses its guide).
+            var moveGuides = null;
+            if (!bypass) {
+                moveGuides = snapBoxToElements(drag.el, threshold);
+                clampToPage(drag.el);
+            }
             renderOverlay();
+            drawGuides(drag.el, moveGuides);
         } else if (drag.mode === 'resize') {
             // The anchored corner stays put; which user-space edges move
             // depends on the page rotation (see resizeAnchor).
@@ -891,19 +1103,28 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
                     el.y = drag.anchor.y - h;
                     break;
                 default:  // 0: anchored: left + top edges
-                    w = clamp(pt[0] - el.x, 4, 4096);
+                    w = clamp(pt[0] - drag.anchor.x, 4, 4096);
                     h = clamp(drag.anchor.y - pt[1], 4, 4096);
+                    // The display top edge (user y + h) stays at the anchor,
+                    // so the user-space bottom edge follows the pointer.
+                    el.y = drag.anchor.y - h;
                     break;
             }
             el.w = w;
             el.h = h;
+            var resizeGuides = null;
+            if (!bypass) {
+                resizeGuides = applyResizeSnap(el, drag.rot, threshold);
+            }
             clampToPage(el);
             renderOverlay();
+            drawGuides(el, resizeGuides);
         }
     });
 
     overlay.addEventListener('pointerup', function (e) {
         if (!drag) { return; }
+        clearGuides();
         if (drag.mode === 'create') {
             drag.band.remove();
             var kind = drag.kind;
@@ -914,8 +1135,15 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
                 x = drag.box.x; y = drag.box.y; w = drag.box.w; h = drag.box.h;
             } else {
                 // Click (or a too-small drag, or a fixed-size kind): default
-                // box with its bottom-left at the click point.
+                // box with its bottom-left at the click point (grid-snapped
+                // unless Ctrl/Cmd was held). Element snapping applies to
+                // drag-created boxes only — a default-size click box keeps
+                // its click point rather than jumping to a neighbour's edge.
                 x = drag.startX; y = drag.startY; w = defs.w; h = defs.h;
+                if (state.grid && !e.ctrlKey && !e.metaKey) {
+                    x = snapGrid(x);
+                    y = snapGrid(y);
+                }
             }
             var el = createElement(kind, state.page, x, y, w, h);
             state.elements.push(el);
@@ -930,7 +1158,11 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
     });
 
     overlay.addEventListener('pointercancel', function () {
-        if (drag && drag.mode === 'create') { drag.band.remove(); }
+        if (drag) {
+            if (drag.mode === 'create') { drag.band.remove(); }
+            else { renderProps(); } // move/resize left the X/Y/W/H inputs stale
+        }
+        clearGuides();
         drag = null;
     });
 
@@ -993,6 +1225,13 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
 
     // ------------------------------------------------------------- toolbar
 
+    gridToggle.addEventListener('click', function () {
+        state.grid = !state.grid;
+        gridToggle.classList.toggle('active', state.grid);
+        gridToggle.setAttribute('aria-pressed', String(state.grid));
+        renderGrid();
+    });
+
     document.getElementById('pagePrev').addEventListener('click', function () {
         if (state.page > 1) { state.page--; renderPage(); }
     });
@@ -1045,7 +1284,7 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
 
         elementsField.value = JSON.stringify(state.elements.map(toDto));
         downloadBtn.disabled = true;
-        downloadBtn.textContent = 'Editing\u2026';
+        downloadLabel.textContent = 'Editing\u2026';
         try {
             var response = await fetch(window.location.href, {
                 method: 'POST',
@@ -1086,7 +1325,7 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
             showError('Network error: ' + networkError.message);
         } finally {
             downloadBtn.disabled = false;
-            downloadBtn.textContent = 'Download edited PDF';
+            downloadLabel.textContent = 'Download';
         }
     });
 

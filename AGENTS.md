@@ -171,6 +171,30 @@ touching the project. See README.md for user-facing setup.
   coordinates that native constraint validation would block the submit over;
   `numInput` clamps element STATE on every keystroke but only rewrites the
   box on `change`/blur (rewriting mid-typing corrupts in-progress values).
+  The icon toolbar is one sticky `.editor-bar` above the stage with three
+  `.bar-group` sections (tools / snap+zoom / pages) + right-aligned actions;
+  tool buttons keep the `.tool-btn` + `data-tool` contract (inline
+  Feather-style SVGs, no icon dep), the grid toggle is `#gridToggle`
+  (`aria-pressed`), and the download/replace buttons carry `.bar-label`
+  spans — JS updates the label textContent, never the button's.
+  **Snapping**: `GRID_SIZE` = 10 pt, element-snap threshold `SNAP_PX` = 6
+  CSS px (÷ `state.scale`); element snap aligns box edges+centers of other
+  same-page elements and wins over grid snap; resize snaps only the
+  pointer-following edges (`applyResizeSnap`, whose edge choice depends on
+  rotation). Guides are dashed accent `.snap-guide` divs in `#pageWrap`,
+  drawn only for lines the box truly lands on **after clamping** (the
+  honored-check in `drawGuides`, eps 0.011 — a snapped edge the clamp
+  pushed off its line loses its guide instead of lying). `Ctrl`/`Cmd` held
+  during any drag bypasses grid + element snap (pointermove reads it per
+  event, pointerup re-checks for click placement). Guides derive their
+  display orientation from the CONVERTED endpoints, never the user axis —
+  under /Rotate 90/270 a user-space vertical line is a display-horizontal
+  line, and a hardcoded axis class collapses the guide to a 0-length
+  sliver. The grid overlay is a `#gridLayer` div of repeating-linear-gradients
+  whose phase/period come
+  from `convertToViewportPoint(0,0)` + `GRID_SIZE * scale` — one formula
+  covers all rotations; `renderOverlay` re-renders element DOM, so client
+  code holding an `.pdf-el` reference across a re-render must re-query.
 - Converters apply back-pressure with static `SemaphoreSlim(1,1)` gates (one
   conversion per handler at a time): PDF→DOCX and PDF→TXT keep upload
   buffer + parsed PDF + output document in memory, and

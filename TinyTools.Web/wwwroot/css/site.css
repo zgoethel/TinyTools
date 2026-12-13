@@ -292,10 +292,133 @@ body {
   padding: 0.85rem;
 }
 
-.pdf-toolbar .tool-btn.active {
-  background-color: var(--tt-accent);
-  border-color: var(--tt-accent);
+/* Cohesive editor toolbar: grouped icon controls in a sticky bar. Tool
+   buttons keep the .tool-btn/data-tool contract pdf-editor.js wires; the
+   active tool and the grid toggle fill with the brand accent (the one hue). */
+.editor-bar {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.35rem 0.5rem;
+  margin-bottom: 0.75rem;
+  background: #fff;
+  border: 1px solid #e4dfd7;
+  border-radius: 0.7rem;
+  box-shadow: 0 2px 12px rgba(36, 49, 46, 0.10);
+}
+
+.bar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
+  padding: 0.15rem;
+  background: #f3f1ec;
+  border-radius: 0.5rem;
+}
+
+.bar-sep {
+  width: 1px;
+  align-self: stretch;
+  margin: 0.2rem 0.3rem;
+  background: #e4dfd7;
+}
+
+.bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-left: auto;
+}
+
+.bar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  height: 2rem;
+  min-width: 2rem;
+  padding: 0 0.4rem;
+  border: 0;
+  border-radius: 0.4rem;
+  background: transparent;
+  color: var(--tt-ink);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.bar-btn svg {
+  width: 1.05rem;
+  height: 1.05rem;
+  flex-shrink: 0;
+}
+
+.bar-btn:hover:not(:disabled):not(.active) {
+  background: #e8e4db;
+}
+
+.bar-btn:focus-visible {
+  outline: 2px solid var(--tt-accent);
+  outline-offset: 1px;
+}
+
+.bar-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.bar-btn.active {
+  background: var(--tt-accent);
   color: #fff;
+}
+
+.bar-btn-text {
+  font-variant-numeric: tabular-nums;
+  min-width: 3.2rem;
+}
+
+.bar-btn-label {
+  font-weight: 500;
+}
+
+.bar-btn-primary {
+  background: var(--tt-accent);
+  color: #fff;
+}
+
+.bar-btn-primary:hover:not(:disabled) {
+  filter: brightness(0.93);
+}
+
+/* Grid overlay (renderGrid in pdf-editor.js paints the 10 pt lines) and the
+   element snap guides drawn during move/resize drags. */
+#gridLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: none;
+}
+
+#gridLayer.on {
+  display: block;
+}
+
+.snap-guide {
+  position: absolute;
+  pointer-events: none;
+}
+
+.snap-guide.v {
+  width: 0;
+  border-left: 1px dashed var(--tt-accent);
+}
+
+.snap-guide.h {
+  height: 0;
+  border-top: 1px dashed var(--tt-accent);
 }
 
 .color-input {

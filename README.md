@@ -158,8 +158,13 @@ you place elements directly on the document:
   resize, `Delete` key removes the selection); zoom (25–400%) and page
   navigation included. Rotated pages (`/Rotate 90` etc.) are fully
   supported.
+- The icon toolbar above the page has a **grid toggle** (10 pt snapping grid
+  with an optional visible overlay) and elements **snap to each other** —
+  edges and centers of other elements on the same page light up dashed
+  alignment guides as you drag/resize. Hold `Ctrl`/`Cmd` during a drag to
+  ignore all snapping.
 
-*Download edited PDF* posts the upload plus your element list; the server
+**Download** posts the upload plus your element list; the server
 writes real AcroForm widgets (standard fields — they work in Adobe Acrobat,
 Preview, Chrome, …), the annotations and the page text, and returns
 `<name>-edited.pdf` as a download. Everything runs in-process (PdfSharp,
