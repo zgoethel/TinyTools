@@ -217,6 +217,72 @@ public class PdfFormEditorServiceTests
     }
 
     [Fact]
+    public async Task Widgets_AreListedInPageAnnots()
+    {
+        var pdf = await FixtureAsync();
+        var edited = await EditAsync(pdf, ElementJson(
+            """{"kind":"text-field","page":1,"x":72,"y":700,"w":200,"h":22,"name":"f1","value":""}""",
+            """{"kind":"checkbox","page":1,"x":72,"y":660,"w":16,"h":16,"name":"f2"}""",
+            """{"kind":"radio","page":1,"x":72,"y":630,"w":16,"h":16,"group":"g","state":"S","checked":true}""",
+            """{"kind":"radio","page":1,"x":96,"y":630,"w":16,"h":16,"group":"g","state":"M","checked":false}""",
+            """{"kind":"dropdown","page":2,"x":72,"y":700,"w":140,"h":20,"name":"f3","options":["A","B"],"selected":"A"}""",
+            """{"kind":"note","page":1,"x":300,"y":700,"text":"n"}"""));
+
+        // Viewers only paint annotations listed in the page's /Annots array;
+        // widgets that live solely in /AcroForm/Fields are invisible (this
+        // is exactly what broke field visibility before the fix). PdfPig
+        // reads the saved bytes, so this is the ground truth.
+        using var document = PdfDocument.Open(edited);
+        var page1 = document.GetPage(1).GetAnnotations().ToList();
+        var page2 = document.GetPage(2).GetAnnotations().ToList();
+        Assert.Equal(4, page1.Count(a => a.Type == AnnotationType.Widget));
+        Assert.Single(page1, a => a.Type == AnnotationType.Text);
+        Assert.Single(page2, a => a.Type == AnnotationType.Widget);
+    }
+
+    [Fact]
+    public async Task NoteFirst_WidgetsAndCrossPageRadioKids_AllLandInPageAnnots()
+    {
+        var pdf = await FixtureAsync();
+        // Note FIRST so PdfSharp's typed page.Annotations collection creates
+        // /Annots before any raw widget attach — the coexistence path the
+        // raw-array append must share, not clobber. Radio kids then span two
+        // pages: each kid must land on its OWN page's /Annots.
+        var edited = await EditAsync(pdf, ElementJson(
+            """{"kind":"note","page":1,"x":300,"y":700,"text":"n"}""",
+            """{"kind":"text-field","page":1,"x":72,"y":600,"w":200,"h":22,"name":"f1","value":"x"}""",
+            """{"kind":"radio","page":1,"x":72,"y":560,"w":16,"h":16,"group":"g","state":"S","checked":true}""",
+            """{"kind":"radio","page":2,"x":72,"y":560,"w":16,"h":16,"group":"g","state":"M","checked":false}"""));
+
+        using var document = PdfDocument.Open(edited);
+        var page1 = document.GetPage(1).GetAnnotations().ToList();
+        var page2 = document.GetPage(2).GetAnnotations().ToList();
+        // Page 1: the pre-existing note + appended widget + appended kid.
+        Assert.Single(page1, a => a.Type == AnnotationType.Text);
+        Assert.Equal(2, page1.Count(a => a.Type == AnnotationType.Widget));
+        // Page 2: the other kid, on its own page.
+        Assert.Single(page2, a => a.Type == AnnotationType.Widget);
+    }
+
+    [Fact]
+    public async Task EmptyFields_AppearancesStillDrawABorder()
+    {
+        var pdf = await FixtureAsync();
+        var edited = await EditAsync(pdf, ElementJson(
+            """{"kind":"text-field","page":1,"x":72,"y":700,"w":200,"h":22,"name":"empty_field","value":""}""",
+            """{"kind":"dropdown","page":1,"x":72,"y":660,"w":140,"h":20,"name":"empty_choice","options":["A","B"],"selected":"A"}"""));
+
+        // Viewers that only paint the appearance stream would show an empty
+        // text field / dropdown as nothing at all without a border, so both
+        // appearances must carry the border ops. Total count across the file
+        // is 2 (the dropdown keeps a selected value — the border is what's
+        // under test, not emptiness).
+        var raw = Encoding.Latin1.GetString(edited);
+        var count = System.Text.RegularExpressions.Regex.Matches(raw, "0\\.749 w").Count;
+        Assert.Equal(2, count);
+    }
+
+    [Fact]
     public void RadioGroupWithTwoCheckedKids_IsRejected()
     {
         // The parent's /V and the kids' /AS values must agree; two checked

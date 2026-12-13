@@ -256,7 +256,7 @@ file sealed class WidgetWriter
             // This kid's own state shows a filled square when selected;
             // /Off is always the outline (shown when another kid holds the
             // value).
-            var border = $"0.749 w 0 0 0 RG 0.5 0.5 m {Fmt(w - 1)} 0 l {Fmt(w - 1)} {Fmt(h - 1)} l 0.5 {Fmt(h - 1)} l h S";
+            var border = BorderOps(w, h);
             var stateXobj = MakeAppearance(rect, Encoding.ASCII.GetBytes(
                 kid.Checked
                     ? $"{border} 0 0 0 rg {Fmt((w - 6) / 2)} {Fmt((h - 6) / 2)} {Fmt(w - 6)} {Fmt(h - 6)} re f"
@@ -273,6 +273,7 @@ file sealed class WidgetWriter
             widget.Elements.SetName("/AS", kid.Checked ? kid.State! : "Off");
 
             _doc.Internals.AddObject(widget);
+            AttachWidgetToPage(page, widget);
             kidRefs.Elements.Add(widget.Reference!);
         }
 
@@ -319,6 +320,30 @@ file sealed class WidgetWriter
         return acroForm.Elements.GetArray("/Fields")
             ?? throw new ConversionException(
                 "The PDF's form field list (/Fields) is malformed and cannot be edited.");
+    }
+
+    /// <summary>
+    /// Lists a hand-built widget in its page's /Annots array: viewers
+    /// (pdf.js, PDFium, Acrobat) only paint annotations they find there —
+    /// a widget that lives solely in /AcroForm/Fields is invisible. The
+    /// page dictionary serializes /Annots verbatim on save and
+    /// PdfPage.Annotations wraps the same array, so widgets attached here
+    /// coexist with notes added through the typed collection.
+    /// </summary>
+    private void AttachWidgetToPage(PdfPage page, PdfDictionary widget)
+    {
+        if (!page.Elements.ContainsKey("/Annots"))
+        {
+            page.Elements.Add("/Annots", new PdfArray(_doc));
+        }
+
+        // Same hostile-input posture as FieldArray: /Annots present but not
+        // an array → GetArray() returns null; fail user-facing, not with an
+        // NRE.
+        var annots = page.Elements.GetArray("/Annots")
+            ?? throw new ConversionException(
+                "The PDF's page annotation list (/Annots) is malformed and cannot be edited.");
+        annots.Elements.Add(widget.Reference!);
     }
 
     private PdfDictionary FontResource()
@@ -376,14 +401,18 @@ file sealed class WidgetWriter
         widget.Elements.SetInteger("/Ff", element.ReadOnly ? 1 : 0);
 
         // Single-line appearance, vertically centered and left-inset 2pt; the
-        // BBox clips overflow (multiline editing is a documented gap).
+        // BBox clips overflow (multiline editing is a documented gap). The
+        // border goes first so an EMPTY field is still visible — without it
+        // appearance-painting viewers show nothing at all.
         var content = WinAnsi.Encode(
+            BorderOps(element.W, element.H) + " " +
             $"BT /F1 {Fmt(fontSize)} Tf {colorOp} " +
             $"1 0 0 1 2 {Fmt((element.H - fontSize) / 2)} Tm " +
             $"{WinAnsi.Literal(element.Value ?? "")} Tj ET");
         AttachAppearance(widget, rect, content, "/N");
 
         _doc.Internals.AddObject(widget);
+        AttachWidgetToPage(page, widget);
         FieldArray().Elements.Add(widget.Reference!);
     }
 
@@ -404,7 +433,7 @@ file sealed class WidgetWriter
         mk.Elements.Add("/D", FieldString("Off"));
         widget.Elements.Add("/MK", mk);
 
-        var border = $"0.749 w 0 0 0 RG 0.5 0.5 m {Fmt(w - 1)} 0 l {Fmt(w - 1)} {Fmt(h - 1)} l 0.5 {Fmt(h - 1)} l h S";
+        var border = BorderOps(w, h);
         var offXobj = MakeAppearance(rect, Encoding.ASCII.GetBytes(border));
         var onXobj = MakeAppearance(rect, Encoding.ASCII.GetBytes(
             $"q 0 0 {Fmt(w)} {Fmt(h)} re W n {border} " +
@@ -416,6 +445,7 @@ file sealed class WidgetWriter
         widget.Elements.Add("/AP", apDict);
 
         _doc.Internals.AddObject(widget);
+        AttachWidgetToPage(page, widget);
         FieldArray().Elements.Add(widget.Reference!);
     }
 
@@ -453,12 +483,14 @@ file sealed class WidgetWriter
               $"{Fmt(w - 2)} {Fmt((h - 6) / 2)} l S"
             : "";
         var content = WinAnsi.Encode(
+            BorderOps(w, h) + " " +
             $"BT /F1 {Fmt(fontSize)} Tf {colorOp} " +
             $"1 0 0 1 2 {Fmt((h - fontSize) / 2)} Tm {WinAnsi.Literal(element.Selected!)} Tj ET " +
             arrow);
         AttachAppearance(widget, rect, content, "/N");
 
         _doc.Internals.AddObject(widget);
+        AttachWidgetToPage(page, widget);
         FieldArray().Elements.Add(widget.Reference!);
     }
 
@@ -556,6 +588,15 @@ file sealed class WidgetWriter
         apDict.Elements.SetReference(state, appearance);
         widget.Elements.Add("/AP", apDict);
     }
+
+    /// <summary>
+    /// Thin black border stroked along the box edge (0.5pt inset, 0.75pt
+    /// stroke). Every widget appearance starts with this: viewers that only
+    /// paint the appearance stream would otherwise show an empty text field
+    /// or dropdown as literally nothing.
+    /// </summary>
+    private static string BorderOps(double w, double h) =>
+        $"0.749 w 0 0 0 RG 0.5 0.5 m {Fmt(w - 1)} 0 l {Fmt(w - 1)} {Fmt(h - 1)} l 0.5 {Fmt(h - 1)} l h S";
 
     /// <summary>Round-trip-safe number formatting for content streams (invariant, max 2 decimals).</summary>
     private static string Fmt(double value) =>

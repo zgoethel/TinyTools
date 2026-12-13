@@ -176,4 +176,6 @@ which are left untouched), appearances use the built-in Helvetica font
 (no embedding) so text must be Western-script (page text with other
 characters is rejected), PDFs over 1000 pages are rejected by the same
 guard the other PDF tools use (even when you added nothing), and
-encrypted PDFs are rejected.
+encrypted PDFs are rejected. Open the result in **Acrobat, Chrome or
+Firefox** to see and fill the fields — macOS Preview does not render
+AcroForm widgets at all.

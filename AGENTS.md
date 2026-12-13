@@ -129,7 +129,14 @@ touching the project. See README.md for user-facing setup.
   `SemaphoreSlim(1,1)` gate); `PdfFormElements.cs` holds the element DTOs +
   the hostile-input parser/validation, `PdfFormEditorService.cs` the
   PdfSharp writing (hand-built widget dictionaries — PdfSharp's own AcroForm
-  classes are read/fill-only). The client is `wwwroot/js/pdf-editor.js` +
+  classes are read/fill-only). Every widget must be listed in **both**
+  `/AcroForm/Fields` and its page's `/Annots` (`AttachWidgetToPage` adds the
+  raw reference to `page.Elements` — `PdfPage.Annotations` wraps the same
+  array, so it coexists with notes added via the typed collection); a widget
+  that lives only in `/Fields` is invisible to every real viewer (pdf.js,
+  PDFium, Acrobat) even though PdfPig-based tests stay green — that exact
+  orphaning broke field visibility once, and `Widgets_AreListedInPageAnnots`
+  is the regression test. The client is `wwwroot/js/pdf-editor.js` +
   vendored **pdf.js 6.5.438** (ESM-only `pdf.min.mjs`/`pdf.worker.min.mjs` +
   `cmaps/`/`standard_fonts/`/`wasm/` under `wwwroot/lib/pdfjs/`, Apache-2.0,
   license file shipped) rendering into a canvas with a DOM overlay for
@@ -149,22 +156,26 @@ touching the project. See README.md for user-facing setup.
   client mirrors, no resize); page text is multiline with baselines stacked
   upward from `(x, y)` (leading = 1.2×fontSize) and must be WinAnsi-encodable
   (`WinAnsi.IsEncodable` — content-stream text would otherwise silently
-  become '?'); field strings are WinAnsi when single-byte-safe else
-  UTF-16BE (`FieldString`), names/groups/states/options restricted to
-  printable ASCII; the elements JSON is length-capped (`MaxElementsJsonLength`,
-  32 MB) before deserialization; a malformed existing `/AcroForm` (or
-  non-array `/Fields`) is a `ConversionException`, not an NRE, and the
-  write/save phase wraps anything else PdfSharp throws into one too (real
-  cause logged); appearance font sizes are clamped to the box height
-  (`min(FontSize, max(2, H-2))`, `/DA` + appearance stream alike) and the
-  dropdown arrow is skipped under 20 pt width; the route is explicitly
-  `@page "/pdf-editor"` (Razor Pages' default `/PdfEditor` does not match the
-  hyphenated URL); the download POST is `fetch` + `FormData(form)` (the plain
-  form carries the antiforgery token). Appearances use Base-14 Helvetica
-  (WinAnsiEncoding), no font embedding. The page-count guard reuses
-  `Converter:PdfMaxPages`. Client-side pre-submit checks mirror the server's
-  text-required rules (note/page text) so an empty note fails without a
-  round-trip; the client also caches every page's view box at load
+  become '?'); every widget appearance starts with `BorderOps` (a thin black
+  border) — without it an EMPTY text field/dropdown renders as literally
+  nothing in appearance-painting viewers; field strings are WinAnsi when
+  single-byte-safe else UTF-16BE (`FieldString`), names/groups/states/options
+  restricted to printable ASCII; the elements JSON is length-capped
+  (`MaxElementsJsonLength`, 32 MB) before deserialization; a malformed
+  existing `/AcroForm`, `/Fields` or page `/Annots` is a `ConversionException`,
+  not an NRE, and the write/save phase wraps anything else PdfSharp throws
+  into one too (real cause logged); appearance font sizes are clamped to the
+  box height (`min(FontSize, max(2, H-2))`, `/DA` + appearance stream alike)
+  and the dropdown arrow is skipped under 20 pt width; the route is
+  explicitly `@page "/pdf-editor"` (Razor Pages' default `/PdfEditor` does
+  not match the hyphenated URL); the download POST is `fetch` + `FormData(form)`
+  (the plain form carries the antiforgery token). Appearances use Base-14
+  Helvetica (WinAnsiEncoding), no font embedding. Viewer caveat (tell users):
+  macOS Preview does not render or fill AcroForm widget appearances — verify
+  results in Acrobat, Chrome or Firefox, not Preview. The page-count guard
+  reuses `Converter:PdfMaxPages`. Client-side pre-submit checks mirror the
+  server's text-required rules (note/page text) so an empty note fails
+  without a round-trip; the client also caches every page's view box at load
   (`state.views`) so clamping works for elements on non-displayed pages.
   The form is `novalidate`: the download is a fetch from the submit handler
   with its own checks, and drag-placed elements carry step-mismatched
