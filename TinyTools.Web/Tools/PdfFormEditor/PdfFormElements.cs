@@ -224,10 +224,19 @@ public static class PdfFormElementParser
             throw new ConversionException($"Element {position}: geometry must be numbers.");
         }
 
-        // Notes get a fixed icon size; page text is drawn content (its box is
-        // only a client-side handle), so only fields enforce box bounds here.
+        // Notes are resizable now, but legacy/hostile payloads may omit w/h
+        // (they used to be fixed at 24x24): default those to the classic
+        // icon size before the bound check. Page text is drawn content (its
+        // box is only a client-side handle), so it skips box bounds here.
+        if (kind == PdfFormElementKind.Note)
+        {
+            if (dto.W <= 0) { dto.W = 24; }
+            if (dto.H <= 0) { dto.H = 24; }
+        }
+
         if (kind is PdfFormElementKind.TextField or PdfFormElementKind.Checkbox
-            or PdfFormElementKind.Radio or PdfFormElementKind.Dropdown)
+            or PdfFormElementKind.Radio or PdfFormElementKind.Dropdown
+            or PdfFormElementKind.Note)
         {
             if (dto.W < MinBoxSide || dto.W > MaxBoxSide || dto.H < MinBoxSide || dto.H > MaxBoxSide)
             {

@@ -510,11 +510,17 @@ file sealed class WidgetWriter
     {
         var note = new PdfTextAnnotation(_doc)
         {
-            Rectangle = new PdfRectangle(new XPoint(element.X, element.Y), new XSize(24, 24)),
+            // Resizable since the icon became a real box (the parser
+            // defaults omitted w/h to the classic 24x24).
+            Rectangle = new PdfRectangle(new XPoint(element.X, element.Y),
+                new XSize(element.W, element.H)),
             Contents = element.Text!,
             Title = "TinyTools",
             Icon = PdfTextAnnotationIcon.Comment,
-            Open = false,
+            // /Open true: viewers show the note's contents without a click —
+            // otherwise the configured text is invisible until someone finds
+            // and opens the tiny icon.
+            Open = true,
         };
         page.Annotations.Add(note);
     }

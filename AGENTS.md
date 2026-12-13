@@ -152,8 +152,15 @@ touching the project. See README.md for user-facing setup.
   `/Off`, and per-kid `/AS` = own state or `/Off` — PdfPig and standard
   readers need the per-kid `/AS`); `/Off` is a reserved state name and a
   group may have **at most one checked kid** (validator-enforced, else the
-  parent `/V` is ambiguous); notes are fixed 24×24 pt (`PdfTextAnnotation`,
-  client mirrors, no resize); page text is multiline with baselines stacked
+  parent `/V` is ambiguous); notes are `PdfTextAnnotation`s with a real
+  resizable box — the client defaults them to the classic 24×24 icon size
+  and the parser enforces the same 4..4096 bounds as fields, defaulting
+  omitted/zero w/h to 24×24 (legacy payloads). `/Open true` makes
+  viewers show the note contents without a click (otherwise the configured
+  text hides behind the icon), and the overlay renders the text in the
+  post-it (`.note-text`, fixed 10px — annotation icons don't scale with
+  zoom; the box keeps `overflow: visible` so the resize handle stays
+  hittable); page text is multiline with baselines stacked
   upward from `(x, y)` (leading = 1.2×fontSize) and must be WinAnsi-encodable
   (`WinAnsi.IsEncodable` — content-stream text would otherwise silently
   become '?'); every widget appearance starts with `BorderOps` (a thin black

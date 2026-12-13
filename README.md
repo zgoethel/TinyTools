@@ -155,8 +155,10 @@ you place elements directly on the document:
   option: the text is drawn inside the field in gray as a hint but is
   *not* stored as the field's value, so fillers can type straight over it
   without selecting and deleting anything first.
-- **Sticky notes** (fixed 24×24 pt, like real PDF annotations) and **page
-  text** (multiline text drawn onto the page).
+- **Sticky notes** (classic 24×24 pt icon by default, resizable; the note
+  text is written into the annotation and marked *open*, so viewers show
+  it right away instead of hiding it behind the icon) and **page text**
+  (multiline text drawn onto the page).
 - Move, resize and delete placed elements (drag to move, corner handle to
   resize, `Delete` key removes the selection); zoom (25–400%) and page
   navigation included. Rotated pages (`/Rotate 90` etc.) are fully

@@ -124,6 +124,7 @@ public class PdfFormEditorServiceTests
     [InlineData("""{"kind":"radio","page":1,"x":72,"y":700,"w":16,"h":16,"group":"g","state":"","checked":false}""", "needs a name")]
     [InlineData("""{"kind":"radio","page":1,"x":72,"y":700,"w":16,"h":16,"group":"g","state":"Off","checked":false}""", "reserved")]
     [InlineData("""{"kind":"note","page":1,"x":72,"y":700,"text":"   "}""", "needs text")]
+    [InlineData("""{"kind":"note","page":1,"x":72,"y":700,"w":2,"h":24,"text":"n"}""", "between")]
     [InlineData("""{"kind":"page-text","page":1,"x":72,"y":700,"text":""}""", "needs content")]
     [InlineData("""{"kind":"stamp","page":1,"x":72,"y":700,"w":10,"h":10}""", "unknown kind")]
     [InlineData("""{"kind":"text-field","page":1,"x":72,"y":700,"w":200,"h":22,"name":"æøå","value":""}""", "printable ASCII")]
@@ -282,6 +283,34 @@ public class PdfFormEditorServiceTests
         var raw = Encoding.Latin1.GetString(edited);
         var count = System.Text.RegularExpressions.Regex.Matches(raw, "0\\.749 w").Count;
         Assert.Equal(2, count);
+    }
+
+    [Fact]
+    public async Task StickyNote_RespectsItsBox_AndOpensToShowTheText()
+    {
+        var pdf = await FixtureAsync();
+        var edited = await EditAsync(pdf, ElementJson(
+            // Resized note …
+            """{"kind":"note","page":1,"x":400,"y":700,"w":200,"h":80,"text":"Big note."}""",
+            // … and a legacy note WITHOUT w/h (the old fixed-icon payload):
+            // the parser must default it to the classic 24x24.
+            """{"kind":"note","page":1,"x":72,"y":600,"text":"Legacy note."}"""));
+
+        var raw = Encoding.Latin1.GetString(edited);
+        // PdfSharp writes /Rect as [x1 y1 x2 y2] — the resized note keeps
+        // its box, the legacy one falls back to 24x24.
+        Assert.Contains("/Rect[400 700 600 780]", raw);
+        Assert.Contains("/Rect[72 600 96 624]", raw);
+        // /Open true: viewers show the note contents without a click —
+        // otherwise the configured text stays hidden behind the icon.
+        Assert.Matches(@"/Open\s*true", raw);
+
+        // And the text itself survives (PdfPig reads /Contents back).
+        using var document = PdfDocument.Open(edited);
+        var notes = document.GetPage(1).GetAnnotations()
+            .Where(a => a.Type == AnnotationType.Text).ToList();
+        Assert.Contains(notes, a => a.Content == "Big note.");
+        Assert.Contains(notes, a => a.Content == "Legacy note.");
     }
 
     [Fact]

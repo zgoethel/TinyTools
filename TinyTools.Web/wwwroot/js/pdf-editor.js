@@ -65,9 +65,9 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
         'page-text': 'Page text',
     };
 
-    // Default box sizes per kind (points). Notes are FIXED at 24x24: the
-    // server always writes the annotation icon at that size. Page text gets
-    // a starting estimate that is re-derived from its text/font size.
+    // Default box sizes per kind (points). Notes start at the classic
+    // 24x24 annotation-icon size but are resizable. Page text gets a
+    // starting estimate that is re-derived from its text/font size.
     var KIND_DEFAULTS = {
         'text-field': { w: 200, h: 22 },
         checkbox: { w: 16, h: 16 },
@@ -77,9 +77,12 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
         'page-text': { w: 80, h: 18 },
     };
 
-    // Only field kinds carry a user-resizable box; notes are fixed and page
-    // text sizes itself from its content.
-    var RESIZABLE = { 'text-field': true, checkbox: true, radio: true, dropdown: true };
+    // Every placed kind carries a user-resizable box except page text,
+    // which sizes itself from its content.
+    var RESIZABLE = {
+        'text-field': true, checkbox: true, radio: true, dropdown: true,
+        note: true,
+    };
 
     var CHECK_SVG =
         '<svg viewBox="0 0 10 10" aria-hidden="true">' +
@@ -644,9 +647,17 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
                 }
                 div.title = 'Radio: ' + el.group + ' / ' + el.state;
                 break;
-            case 'note':
+            case 'note': {
+                // Show the note text in the overlay (a real PDF only reveals
+                // it when the annotation is opened — the server writes /Open
+                // true so viewers show it too).
+                var noteText = document.createElement('span');
+                noteText.className = 'note-text';
+                noteText.textContent = el.text || '';
+                div.appendChild(noteText);
                 div.title = el.text || 'Sticky note';
                 break;
+            }
             case 'page-text': {
                 var pt = document.createElement('span');
                 pt.className = 'el-text pt-text';
@@ -953,7 +964,7 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
                 frag.appendChild(propRow('Note text', areaInput(el.text, function (v) {
                     el.text = v; renderOverlay();
                 }, 4)));
-                frag.appendChild(xywHRows(el, false));
+                frag.appendChild(xywHRows(el, true));
                 break;
 
             case 'page-text':

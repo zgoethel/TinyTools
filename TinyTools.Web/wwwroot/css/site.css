@@ -278,6 +278,25 @@ body {
   border: 1px solid #d9b64e;
   border-radius: 2px;
   box-shadow: 1px 1px 3px rgba(36, 49, 46, 0.35);
+  /* NO overflow:hidden here — it would clip the resize handle to a sliver
+     (the exact bug fixed for the field kinds). .note-text self-clips. */
+  padding: 2px;
+  display: flex;
+}
+
+/* Fixed small size on purpose: a sticky note is an annotation icon, not a
+   text box — the font does not scale with the page zoom. */
+.note-text {
+  font-family: Helvetica, Arial, sans-serif;
+  font-size: 10px;
+  line-height: 1.2;
+  color: #4d3f10;
+  white-space: pre-wrap;
+  word-break: break-word;
+  min-width: 0;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
 }
 
 .el-page-text {
