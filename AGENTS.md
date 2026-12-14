@@ -234,8 +234,12 @@ touching the project. See README.md for user-facing setup.
   `numInput` clamps element STATE on every keystroke but only rewrites the
   box on `change`/blur (rewriting mid-typing corrupts in-progress values).
   The icon toolbar is one sticky `.editor-bar` above the stage with three
-  `.bar-group` sections (tools / snap+zoom / pages) + right-aligned actions;
-  tool buttons keep the `.tool-btn` + `data-tool` contract (inline
+  `.bar-group` sections (tools / snap+zoom / pages) + actions; the actions
+  are right-aligned via `margin-right: auto` on the LAST group
+  (`.bar-group:has(+ .bar-actions)`) — not `margin-left: auto` on
+  `.bar-actions`, which would drag the wrapped actions to the END of
+  their new line instead of the start on narrow screens. Tool
+  buttons keep the `.tool-btn` + `data-tool` contract (inline
   Feather-style SVGs, no icon dep), the grid toggle is `#gridToggle`
   (`aria-pressed`), and the download/upload buttons carry `.bar-label`
   spans — JS updates the label textContent, never the button's. The

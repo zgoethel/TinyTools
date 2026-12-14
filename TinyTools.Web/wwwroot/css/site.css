@@ -395,7 +395,16 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  margin-left: auto;
+}
+
+/* Right-align the actions via the GROUP side, not margin-left: auto on
+   .bar-actions itself: an auto margin on the actions follows them onto
+   whatever wrapped line they land on (dragging them to the END of that
+   line), while margin-end auto on the last group only takes effect when
+   both sit on the same line — so when the actions wrap to their own line
+   on narrow screens they start at the beginning of it, as intended. */
+.bar-group:has(+ .bar-actions) {
+  margin-right: auto;
 }
 
 .bar-btn {
