@@ -1,5 +1,6 @@
 # Keep large vendored web assets out of GitHub language stats / contribution
 # counting: Bootstrap + jQuery (libman-style folders under wwwroot/lib) ship
 # full sources, source maps and RTL variants — ~60 files, none of them ours.
-# wwwroot/lib/pdfjs/ (pdf.js ESM bundles for /pdf-editor) is covered too.
+# (pdf.js used to live here too; it is now generated from npm by
+# scripts/copy-pdfjs.mjs and git-ignored, so it never reaches the repo.)
 TinyTools.Web/wwwroot/lib/** linguist-vendored

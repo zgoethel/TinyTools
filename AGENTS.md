@@ -95,13 +95,22 @@ touching the project. See README.md for user-facing setup.
   `--tt-ink` #24312e) and are pushed into Bootstrap via `--bs-*` overrides;
   there is exactly one accent — don't add a second hue.
 - `TinyTools.Web/wwwroot/lib/` — vendored Bootstrap/jQuery that came with the
-  project template plus **pdf.js 6.5.438** for `/pdf-editor` (`lib/pdfjs/`,
-  ESM-only: `pdf.min.mjs` + `pdf.worker.min.mjs`, `cmaps/`,
-  `standard_fonts/`, `wasm/`, Apache-2.0 LICENSE shipped alongside; no libman
-  manifest); the existing `lib/** linguist-vendored` rule in
-  `.gitattributes` already covers `lib/pdfjs/` (the minified ESM bundles
-  stay out of GitHub language stats). Don't hand-edit; refresh from a newer
-  template or the vendor's dist when needed.
+  project template (no libman manifest; don't hand-edit, refresh from a newer
+  template). **pdf.js is NOT vendored anymore**: `lib/pdfjs/` is generated,
+  git-ignored and .dockerignored — `npm ci` at the repo root installs the
+  exact-pinned `pdfjs-dist` (root `package.json`, currently 6.5.438, Apache-2.0)
+  and its postinstall hook (`scripts/copy-pdfjs.mjs`) copies the runtime files
+  into `lib/pdfjs/` in the layout `pdf-editor.js` expects: `build/pdf.min.mjs`
+  + `build/pdf.worker.min.mjs` renamed to the top level, plus whole
+  `cmaps/`/`standard_fonts/`/`wasm/` dirs (wasm/ carries the decoder LICENSE
+  files next to the binaries — keep copying it whole) and the LICENSE.
+  Bumping = change the pin in `package.json`, `npm install`, commit the
+  refreshed `package-lock.json`. The Docker **pdfjs** stage (node:24-slim,
+  placed above `build` — BuildKit refuses forward refs) runs the same
+  `npm ci` and the build stage copies the assembled dir in before publish.
+  pdfjs-dist needs Node ≥ 22.13, hence the dedicated stage instead of apt's
+  nodejs. The `lib/** linguist-vendored` rule in `.gitattributes` now only
+  covers Bootstrap/jQuery.
 - Footer: copyright + a static "Open-source licenses" modal (plain markup in
   `_Layout.cshtml`, Bootstrap modal only — no new deps). Keep the component
   list in sync when dependencies or container tools change.
@@ -137,9 +146,10 @@ touching the project. See README.md for user-facing setup.
   PDFium, Acrobat) even though PdfPig-based tests stay green — that exact
   orphaning broke field visibility once, and `Widgets_AreListedInPageAnnots`
   is the regression test. The client is `wwwroot/js/pdf-editor.js` +
-  vendored **pdf.js 6.5.438** (ESM-only `pdf.min.mjs`/`pdf.worker.min.mjs` +
-  `cmaps/`/`standard_fonts/`/`wasm/` under `wwwroot/lib/pdfjs/`, Apache-2.0,
-  license file shipped) rendering into a canvas with a DOM overlay for
+  **pdf.js** from npm (`pdfjs-dist`, generated into `wwwroot/lib/pdfjs/` by
+  `npm ci` — see the `wwwroot/lib/` bullet; ESM-only min bundles +
+  `cmaps/`/`standard_fonts/`/`wasm/`, Apache-2.0, license file copied
+  alongside) rendering into a canvas with a DOM overlay for
   drag-create/move/resize and a per-kind property panel. Coordinate
   convention everywhere: element `(x, y)` is the **bottom-left of the box in
   unrotated PDF user space**; rotation is always a multiple of 90°, handled
@@ -258,8 +268,11 @@ touching the project. See README.md for user-facing setup.
   Add one test class per tool/converter. PDF fixtures are generated via
   LibreOffice (`TestFiles.BuildPdfAsync`); LibreOffice-dependent tests return
   early when it is not installed.
-- `Dockerfile` + `docker-compose.yml` — multi-stage image (sdk:10.0 →
-  aspnet:10.0, runtime stage installs headless LibreOffice); compose serves
+- `Dockerfile` + `docker-compose.yml` — multi-stage image (node:24-slim
+  `pdfjs` → sdk:10.0 `build` → aspnet:10.0 `runtime`; the `pdfjs` stage
+  runs `npm ci` so the generated `wwwroot/lib/pdfjs` is assembled inside the
+  image, and `build` copies it in before publish; runtime stage installs
+  headless LibreOffice); compose serves
   the app on host port 8080. The Dockerfile also carries a **`ci-test`** stage
   (between `build` and `runtime` — BuildKit rejects forward stage references)
   that runs the whole test suite in a Linux container; the shared `APT_TOOLS`
@@ -318,6 +331,11 @@ touching the project. See README.md for user-facing setup.
   path, `zsh -lic '...'`, or a user-created `/usr/local/bin/dotnet` symlink.
   Quirk: `/etc/paths.d/dotnet-cli-tools` contains a literal `~/.dotnet/tools`
   that `path_helper` can't expand, so `dotnet tool` installs aren't on PATH.
+- **NVM** manages Node here (`~/.nvm`, v26.15.0 installed, default alias
+  `lts/*`) — same PATH story as dotnet: non-login/automation shells must
+  `export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"` before `node`/`npm`.
+  pdfjs-dist needs Node ≥ 22.13, which is why the Dockerfile assembles
+  pdf.js in its own node:24-slim stage instead of apt's nodejs.
 - **Docker Desktop** is installed (CLI at `~/.docker/bin`, on login-shell PATH;
   daemon verified running). Automation shells may need the full
   `~/.docker/bin/docker` path.
@@ -472,6 +490,7 @@ Common commands (see README.md for full details; in shells that don't source
 `~/.zprofile`, use the full `/usr/local/share/dotnet/dotnet` path — see quirks):
 
 ```bash
+npm ci                                      # once, for /pdf-editor's pdf.js
 dotnet build TinyTools.slnx
 dotnet run --project TinyTools.Web          # http://localhost:5049
 dotnet test TinyTools.slnx
@@ -492,7 +511,8 @@ Filter a single class/test with `--filter "FullyQualifiedName~SmokeTests"`.
 
 - `.github/workflows/ci.yml` (check name **`test`**) is a single **fully
   Dockerized** job: it builds the `runtime` target (validates the production
-  image graph) and the `ci-test` target of the same Dockerfile, then runs the
+  image graph — including the `pdfjs` npm stage, so a broken pdf.js copy
+  script fails CI too) and the `ci-test` target of the same Dockerfile, then runs the
   whole suite + XPlat coverage **inside the ci-test container** — the
   LibreOffice/potrace-backed converters execute for real, so the coverage
   number is honest (no guard-skipped tests dragging it down) and image-side

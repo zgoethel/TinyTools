@@ -39,7 +39,16 @@ Windows is not exercised by the project; if your executables are not on `PATH`,
 point `Converter:LibreOfficePath` / `Converter:PotracePath` at them (see
 [Converter settings](#converter-settings-appsettingsjson)).
 
+The **PDF form editor** (`/pdf-editor`) additionally needs its pdf.js
+assets in `wwwroot/lib/pdfjs` — they are no longer committed but installed
+from npm (pinned in `package.json`) by `npm ci`, whose postinstall script
+copies exactly the runtime files into place. That needs Node.js 22.13+
+(`nvm install --lts` gets you there); the Docker image and CI do it
+automatically. Without this step every other tool still works — only
+`/pdf-editor` fails to load.
+
 ```bash
+npm ci                                     # once, for /pdf-editor's pdf.js
 dotnet run --project TinyTools.Web        # http://localhost:5049
 dotnet run --project TinyTools.Web --launch-profile https   # https://localhost:7273
 ```

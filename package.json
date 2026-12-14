@@ -1,0 +1,15 @@
+{
+  "name": "tinytools-web-assets",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Web assets TinyTools serves from wwwroot that come from npm. pdf.js is copied into TinyTools.Web/wwwroot/lib/pdfjs by the postinstall script; the app itself stays self-contained at runtime (no CDN calls).",
+  "scripts": {
+    "postinstall": "node scripts/copy-pdfjs.mjs"
+  },
+  "devDependencies": {
+    "pdfjs-dist": "6.5.438"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}
