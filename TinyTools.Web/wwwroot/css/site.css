@@ -175,6 +175,14 @@ body {
   .pdf-stage {
     flex-basis: 100%;
   }
+
+  /* Stacked, the panel sits on its own flex line: the fixed 19rem plus
+     flex-shrink: 0 would overflow ~320px phones — let it fill the width. */
+  .pdf-props {
+    flex-basis: 100%;
+    width: auto;
+    flex-shrink: 1;
+  }
 }
 
 #pageWrap {

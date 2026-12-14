@@ -571,16 +571,32 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
 
     // ------------------------------------------------------------- rendering
 
+    // The in-flight pdf.js RenderTask, kept so a superseding render can
+    // cancel it: two renders racing on the same canvas interleave into
+    // corrupted pixels, and pdf.js only guards against that itself when the
+    // canvas is passed in the render params (we pass a context).
+    var renderTask = null;
+
     async function renderPage() {
         var token = ++state.renderToken;
-        state.pdfPage = await state.pdf.getPage(state.page);
+        var pdfPage = await state.pdf.getPage(state.page);
+        // Check BEFORE committing state: a slower stale getPage resolving
+        // after a newer render completed must not repoint state.pdfPage at
+        // the old document/page — pageRotation() would then anchor resize
+        // and snap edges to the wrong user-space corner on 90/270° pages.
         if (token !== state.renderToken) { return; }
+        state.pdfPage = pdfPage;
 
-        state.view = state.pdfPage.view;
+        // Supersede any in-flight render before touching the canvas: the
+        // canvas.width assignment below clears it mid-paint otherwise.
+        if (renderTask) { renderTask.cancel(); }
+        renderTask = null;
+
+        state.view = pdfPage.view;
         state.views[state.page] = state.view;
         var dpr = window.devicePixelRatio || 1;
-        state.cssViewport = state.pdfPage.getViewport({ scale: state.scale });
-        var renderViewport = state.pdfPage.getViewport({ scale: state.scale * dpr });
+        state.cssViewport = pdfPage.getViewport({ scale: state.scale });
+        var renderViewport = pdfPage.getViewport({ scale: state.scale * dpr });
 
         canvas.width = Math.floor(renderViewport.width);
         canvas.height = Math.floor(renderViewport.height);
@@ -589,8 +605,18 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
         pageWrap.style.width = canvas.style.width;
         pageWrap.style.height = canvas.style.height;
 
-        var ctx = canvas.getContext('2d');
-        await state.pdfPage.render({ canvasContext: ctx, viewport: renderViewport }).promise;
+        renderTask = pdfPage.render(
+            { canvasContext: canvas.getContext('2d'), viewport: renderViewport });
+        try {
+            await renderTask.promise;
+        } catch (err) {
+            // A cancelled render rejects with RenderingCancelledException;
+            // that (and any other stale render) exits quietly here — the
+            // superseding renderPage owns the canvas now.
+            if (token !== state.renderToken) { return; }
+            throw err;
+        }
+        renderTask = null;
         if (token !== state.renderToken) { return; }
 
         pageInfo.textContent = state.page + ' / ' + state.pageCount;
@@ -922,31 +948,38 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
                 frag.appendChild(xywHRows(el, true));
                 break;
 
-            case 'dropdown':
+            case 'dropdown': {
                 frag.appendChild(propRow('Field name', textInput(el.name, function (v) {
                     el.name = v;
                 })));
+                var selSelect = document.createElement('select');
+                selSelect.className = 'form-select form-select-sm';
+                function refreshDropdownSelect() {
+                    selSelect.textContent = '';
+                    (el.options || []).forEach(function (option) {
+                        var opt = document.createElement('option');
+                        opt.value = option;
+                        opt.textContent = option;
+                        if (option === el.selected) { opt.selected = true; }
+                        selSelect.appendChild(opt);
+                    });
+                }
+                refreshDropdownSelect();
                 var optionsArea = areaInput((el.options || []).join('\n'), function (v) {
                     var options = v.split('\n').map(function (o) { return o.trim(); })
                         .filter(function (o) { return o.length > 0; });
                     el.options = options.length ? options : [''];
                     if (el.options.indexOf(el.selected) === -1) {
                         el.selected = el.options[0];
-                        // Rebuild the selected <select> below.
-                        renderProps();
+                        // Rebuild ONLY the <select>: this handler fires on
+                        // every keystroke, and a full renderProps() would
+                        // destroy the textarea mid-typing (deleting the line
+                        // that holds the selected option is an ordinary edit).
+                        refreshDropdownSelect();
                     }
                     renderOverlay();
                 }, 3);
                 frag.appendChild(propRow('Options (one per line)', optionsArea));
-                var selSelect = document.createElement('select');
-                selSelect.className = 'form-select form-select-sm';
-                (el.options || []).forEach(function (option) {
-                    var opt = document.createElement('option');
-                    opt.value = option;
-                    opt.textContent = option;
-                    if (option === el.selected) { opt.selected = true; }
-                    selSelect.appendChild(opt);
-                });
                 selSelect.addEventListener('change', function () {
                     el.selected = selSelect.value; renderOverlay();
                 });
@@ -959,6 +992,7 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
                 })));
                 frag.appendChild(xywHRows(el, true));
                 break;
+            }
 
             case 'note':
                 frag.appendChild(propRow('Note text', areaInput(el.text, function (v) {
@@ -1022,6 +1056,11 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
 
     overlay.addEventListener('pointerdown', function (e) {
         if (e.button !== 0 || !state.pdf) { return; }
+        // Ignore pointer work until the canvas is actually showing a page:
+        // a load in flight (or rolled back after a failure) can leave the
+        // viewport/page proxies null or stale, and cssToPdf/pageRotation
+        // would throw on them.
+        if (!state.cssViewport || !state.pdfPage) { return; }
         e.preventDefault();
 
         var elDiv = e.target.closest('.pdf-el');
@@ -1211,8 +1250,26 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
 
     // ------------------------------------------------------------ pdf loading
 
+    // Snapshot of everything loadFile mutates, so a failed load can roll
+    // back instead of clobbering an open document or leaving state pointing
+    // at a PDF that never rendered.
+    function snapshotEditorState() {
+        return {
+            file: state.file,
+            pdf: state.pdf,
+            pageCount: state.pageCount,
+            page: state.page,
+            scale: state.scale,
+            elements: state.elements,
+            selectedId: state.selectedId,
+            views: state.views,
+            editorVisible: !editorPanel.classList.contains('d-none'),
+        };
+    }
+
     async function loadFile(file) {
         hideMessages();
+        var prev = snapshotEditorState();
         try {
             var buf = await file.arrayBuffer();
             var pdf = await pdfjsLib.getDocument(
@@ -1226,19 +1283,41 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
             state.selectedId = null;
             state.views = {};
             cachePageViews(pdf); // fire-and-forget; clampToPage falls back meanwhile
+            await renderPage();
+            // Reveal the editor ONLY after the first page rendered: a render
+            // failure must not leave a half-open editor with an "Editing …"
+            // hint and a Download path for a document that never painted.
+            // The upload panel's job is done once the page renders — hide it
+            // (only AFTER success, so a render error leaves the upload UI in
+            // place). The toolbar Upload button re-opens the picker directly.
             editorPanel.classList.remove('d-none');
             uploadHint.textContent = 'Editing "' + file.name + '" (' +
                 formatBytes(file.size) + ', ' + pdf.numPages +
                 ' page' + (pdf.numPages === 1 ? '' : 's') + ').';
             uploadHint.classList.remove('d-none');
-            await renderPage();
-            // The upload panel's job is done once the page renders — hide it
-            // (only AFTER success, so a render error leaves the upload UI in
-            // place). The toolbar Upload button re-opens the picker directly.
             uploadPanel.classList.add('d-none');
             renderProps();
             setTool('select');
         } catch (err) {
+            // Roll back to the previous editor state: a failed load must not
+            // clobber an already-open document, and the stale viewport/page
+            // proxies are dropped so pointer handlers stay inert until a
+            // successful render repopulates them.
+            state.file = prev.file;
+            state.pdf = prev.pdf;
+            state.pageCount = prev.pageCount;
+            state.page = prev.page;
+            state.scale = prev.scale;
+            state.elements = prev.elements;
+            state.selectedId = prev.selectedId;
+            state.views = prev.views;
+            state.cssViewport = null;
+            state.pdfPage = null;
+            state.view = null;
+            if (prev.editorVisible && prev.pdf) {
+                renderPage().catch(renderFailed);
+                renderProps();
+            }
             showError('That file could not be opened as a PDF' +
                 (err && err.message ? ': ' + err.message : '.'));
         }
@@ -1265,16 +1344,24 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
         renderGrid();
     });
 
+    // Rendering a parsed page can still fail (corrupt content stream, canvas
+    // error): surface it instead of leaving an unhandled rejection and a
+    // canvas that no longer matches state.page.
+    function renderFailed(err) {
+        showError('Could not render page ' + state.page +
+            (err && err.message ? ': ' + err.message : '.'));
+    }
+
     document.getElementById('pagePrev').addEventListener('click', function () {
-        if (state.page > 1) { state.page--; renderPage(); }
+        if (state.page > 1) { state.page--; renderPage().catch(renderFailed); }
     });
     document.getElementById('pageNext').addEventListener('click', function () {
-        if (state.page < state.pageCount) { state.page++; renderPage(); }
+        if (state.page < state.pageCount) { state.page++; renderPage().catch(renderFailed); }
     });
 
     function setScale(scale) {
         state.scale = clamp(scale, 0.25, 4);
-        renderPage();
+        renderPage().catch(renderFailed);
     }
     document.getElementById('zoomIn').addEventListener('click', function () {
         setScale(state.scale * 1.25);
@@ -1306,6 +1393,19 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
     }
 
     // -------------------------------------------------------------- download
+
+    // Enter in a single-line props input must NOT implicitly submit the
+    // form: the Download button is its submit button, so a stray Enter
+    // would start a surprise download mid-edit. Textareas keep their
+    // newlines; the button itself still submits when focused.
+    form.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter') { return; }
+        var t = e.target;
+        if (t && t.tagName === 'INPUT' &&
+            (t.type === 'text' || t.type === 'number' || t.type === 'search')) {
+            e.preventDefault();
+        }
+    });
 
     form.addEventListener('submit', async function (e) {
         e.preventDefault();
