@@ -483,7 +483,10 @@ touching the project. See README.md for user-facing setup.
   is rotation-correct; reusing the rotated page transform for the DOM text
   would need a canvas-matrix wrapper per element).
   Page text drawn on a page is real content stream text, not a field.
-  Existing form fields in an
+  Placement validation contains the element's BOX, but page text is not
+  wrapped (no font metrics server-side), so a long line at a large font
+  can still extend past its box — and past the page edge — in the drawn
+  output. Existing form fields in an
   uploaded PDF are neither shown nor editable in the overlay — PdfSharp's
   Modify save keeps the existing `/AcroForm` entries intact, but the client
   cannot see or edit them. Notes and page text are capped at

@@ -579,7 +579,18 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
 
     async function renderPage() {
         var token = ++state.renderToken;
-        var pdfPage = await state.pdf.getPage(state.page);
+        var pdfPage;
+        try {
+            pdfPage = await state.pdf.getPage(state.page);
+        } catch (err) {
+            // Same rule as the render-task catch below: a SUPERSEDED render
+            // must not report failure. A stale getPage rejection (fast
+            // page-nav / zoom spam, or a page from a rolled-back document)
+            // reaching renderFailed would null the proxies of the CURRENT,
+            // perfectly fine render and inert the editor.
+            if (token !== state.renderToken) { return; }
+            throw err;
+        }
         // Check BEFORE committing state: a slower stale getPage resolving
         // after a newer render completed must not repoint state.pdfPage at
         // the old document/page — pageRotation() would then anchor resize
@@ -1304,6 +1315,12 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
             state.pdfPage = null;
             state.view = null;
             state.cssViewport = null;
+            // Repaint the chrome NOW too: renderOverlay/renderProps are
+            // null-safe, and without this the OLD document's element boxes
+            // and props panel linger over the stale canvas for the whole
+            // (possibly slow) load.
+            renderOverlay();
+            renderProps();
             cachePageViews(pdf); // fire-and-forget; clampToPage falls back meanwhile
             await renderPage();
             // Reveal the editor ONLY after the first page rendered: a render
@@ -1386,6 +1403,10 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
         state.view = null;
         state.cssViewport = null;
         overlay.textContent = '';
+        // Guides from a drag interrupted by the failure would otherwise
+        // linger over the blanked canvas (pointermove is guarded now, so
+        // nothing else would remove them until the next pointerup).
+        clearGuides();
         showError('Could not render page ' + state.page +
             (err && err.message ? ': ' + err.message : '.'));
     }

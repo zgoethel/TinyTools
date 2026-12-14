@@ -376,6 +376,18 @@ public class PdfFormEditorServiceTests
         Assert.Contains("cannot be drawn", ex.Message);
     }
 
+    [Fact]
+    public void NullElementEntry_IsRejectedNotNRE()
+    {
+        // STJ deserializes a literal `null` array entry into a null DTO;
+        // the parser must fail with the documented user-safe
+        // ConversionException instead of an NRE (which would surface as a
+        // 500 to the caller).
+        var ex = Assert.Throws<ConversionException>(() =>
+            PdfFormElementParser.Parse("""[null]"""));
+        Assert.Contains("malformed payload", ex.Message);
+    }
+
     [Theory]
     [InlineData("plain ASCII", true)]
     [InlineData("\u00C6lle \u00F8 \u00E6", true)]   // Latin-1

@@ -193,6 +193,14 @@ public static class PdfFormElementParser
         var elements = new List<PdfFormElement>(dtos.Count);
         for (var i = 0; i < dtos.Count; i++)
         {
+            // STJ happily deserializes a literal `null` array entry; without
+            // this guard ValidateShape NREs and the request 500s instead of
+            // failing with the documented user-safe ConversionException.
+            if (dtos[i] is null)
+            {
+                throw new ConversionException(
+                    $"Element {i + 1}: malformed payload (expected an object).");
+            }
             elements.Add(ValidateShape(dtos[i], i + 1));
         }
 
