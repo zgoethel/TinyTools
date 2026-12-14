@@ -891,7 +891,7 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
                 var phLabel = document.createElement('label');
                 phLabel.className = 'form-check-label small';
                 phLabel.htmlFor = 'propPlaceholder';
-                phLabel.textContent = 'Placeholder — gray hint text, not the field value';
+                phLabel.textContent = 'Placeholder (gray hint text)';
                 phWrap.appendChild(phInput);
                 phWrap.appendChild(phLabel);
                 frag.appendChild(phWrap);
@@ -1351,7 +1351,10 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
         // Clear immediately: an <input type="file"> whose value is unchanged
         // fires no change event, so re-picking the SAME file (retry after a
         // failed load, or replace the open document) would silently do
-        // nothing. The File object stays valid after the reset.
+        // nothing. The File object stays valid after the reset. NB: this
+        // leaves the input empty at submit time, so the download POST must
+        // send state.file explicitly (see the submit handler) — FormData(form)
+        // omits an empty file input.
         fileInput.value = '';
         if (data.maxBytes && file.size > data.maxBytes) {
             showError('"' + file.name + '" is ' + formatBytes(file.size) +
@@ -1475,9 +1478,16 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
         downloadBtn.disabled = true;
         downloadLabel.textContent = 'Editing\u2026';
         try {
+            // The file input is cleared right after selection (so re-picking
+            // the same file fires change — see the change handler), which
+            // means it is EMPTY at submit time and FormData(form) would omit
+            // the file part entirely → server 400 "Choose a PDF to edit
+            // first." Send the in-memory File explicitly instead.
+            var body = new FormData(form);
+            body.set('file', state.file, state.file.name);
             var response = await fetch(window.location.href, {
                 method: 'POST',
-                body: new FormData(form),
+                body: body,
             });
 
             if (response.ok) {

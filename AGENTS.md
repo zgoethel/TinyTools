@@ -164,7 +164,11 @@ touching the project. See README.md for user-facing setup.
   and `loadFile` nulls the proxies at commit time (not just on rollback)
   so the pointer guard's null check really does block the stale-document
   window. The Enter-key guard blocks implicit submit for every focused
-  control except TEXTAREA/BUTTON.
+  control except TEXTAREA/BUTTON. The file input is cleared right after
+  selection (re-picking the same file must fire `change`), so the
+  download POST explicitly `body.set('file', state.file, …)` —
+  `FormData(form)` silently omits an empty file input and the server
+  would 400 with "Choose a PDF to edit first."
   Quirks: radio buttons are written parent/kids (parent `/FT /Btn` + `/Ff
   32768` + `/T` group + `/V`, kids with `/Parent`, `/MK /CA`, `/AP` state +
   `/Off`, and per-kid `/AS` = own state or `/Off` — PdfPig and standard
