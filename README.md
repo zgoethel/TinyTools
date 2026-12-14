@@ -170,10 +170,11 @@ you place elements directly on the document:
   ignore all snapping.
 
 **Download** posts the upload plus your element list; the server
-writes real AcroForm widgets (standard fields — they work in Adobe Acrobat,
-Preview, Chrome, …), the annotations and the page text, and returns
-`<name>-edited.pdf` as a download. Everything runs in-process (PdfSharp,
-MIT); the PDF never leaves the server except as the download.
+writes real AcroForm widgets (standard fields — they work in Acrobat,
+Chrome, Firefox; see the viewer caveat below), the annotations and the
+page text, and returns `<name>-edited.pdf` as a download. Everything runs
+in-process (PdfSharp, MIT); the PDF never leaves the server except as the
+download.
 
 Limitations: this tool **adds** elements — it does not edit or remove
 content that is already in the PDF (including pre-existing form fields,

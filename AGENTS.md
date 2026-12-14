@@ -445,7 +445,13 @@ touching the project. See README.md for user-facing setup.
   Base-14 Helvetica, so non-WinAnsi characters show up as '?' in the drawn
   appearance of text fields and dropdowns (the field's `/V` still carries
   the true Unicode value; names must be printable ASCII anyway), and page
-  text containing characters that cannot be drawn is rejected up front.
+  text containing characters that cannot be drawn is rejected up front
+  (`WinAnsi.IsEncodable` lets every C0 control char through — raw bytes in
+  the content stream, drawn as spaces/glyphs depending on the viewer; not
+  worth a validation round-trip). Overlay text stays screen-horizontal on
+  /Rotate 90/270 pages (cosmetic client limitation — the PDF output itself
+  is rotation-correct; reusing the rotated page transform for the DOM text
+  would need a canvas-matrix wrapper per element).
   Page text drawn on a page is real content stream text, not a field.
   Existing form fields in an
   uploaded PDF are neither shown nor editable in the overlay — PdfSharp's
