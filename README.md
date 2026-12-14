@@ -160,41 +160,16 @@ you place elements directly on the document:
   (name, value/options, font size, color, exact X/Y/W/H) in the property
   panel. Radio options with the same group name form one group; each new
   radio joins the most recently added radio's group, so consecutive
-  placements build one option list. Text fields have a **placeholder**
-  option: the text is drawn inside the field in gray as a hint but is
-  *not* stored as the field's value, so fillers can type straight over it
-  without selecting and deleting anything first.
-- **Sticky notes** (classic 24×24 pt icon by default, resizable; the note
-  text is written into the annotation and marked *open*, so viewers show
-  it right away instead of hiding it behind the icon) and **page text**
-  (multiline text drawn onto the page).
-- Move, resize and delete placed elements (drag to move, corner handle to
-  resize, `Delete` key removes the selection); zoom (25–400%) and page
-  navigation included. Rotated pages (`/Rotate 90` etc.) are fully
-  supported.
+  placements build one option list.
+- **Sticky notes** - text is displayed in the editor, and
+  the exported PDF contains a hoverable annotation marker.
 - The icon toolbar above the page has a **grid toggle** (10 pt snapping grid
   with an optional visible overlay) and elements **snap to each other** —
   edges and centers of other elements on the same page light up dashed
   alignment guides as you drag/resize. Hold `Ctrl`/`Cmd` during a drag to
   ignore all snapping.
 
-**Download** posts the upload plus your element list; the server
-writes real AcroForm widgets (standard fields — they work in Acrobat,
-Chrome, Firefox; see the viewer caveat below), the annotations and the
-page text, and returns `<name>-edited.pdf` as a download. Everything runs
-in-process (PdfSharp, MIT); the PDF never leaves the server except as the
-download.
-
-Limitations: this tool **adds** elements — it does not edit or remove
+This tool **adds** elements — it does not edit or remove
 content that is already in the PDF (including pre-existing form fields,
-which are left untouched), appearances use the built-in Helvetica font
-(no embedding) so text must be Western-script (page text with other
-characters is rejected), PDFs over 1000 pages are rejected by the same
-guard the other PDF tools use (even when you added nothing), and
-encrypted PDFs are rejected. Open the result in **Acrobat, Chrome or
-Firefox** to see and fill the fields — macOS Preview does not render
-AcroForm widgets at all. Viewers that regenerate a field's appearance
-from its (empty) value while you type may drop the gray placeholder
-hint at that moment; pdf.js's interactive form mode (Firefox) ignores
-appearance streams entirely, so it shows the hint only until you focus
-the field.
+which are left untouched). Encrypted PDFs are rejected.
+Verify your browser or PDF viewer supports AcroForms.
