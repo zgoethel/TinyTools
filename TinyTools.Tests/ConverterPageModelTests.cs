@@ -191,9 +191,13 @@ public class ConverterPageModelTests
         // page instead of rendering the disabled pair.
         Assert.Equal("/converter", Assert.IsType<RedirectResult>(model.OnGet("pdf", "docx")).Url);
 
-        // A hand-crafted POST never reaches the disabled converters.
-        Assert.Equal(400,
-            Assert.IsType<BadRequestObjectResult>(await model.OnPostAsync("pdf", "docx", null)).StatusCode);
+        // A hand-crafted POST never reaches the disabled converters: assert
+        // the registry's rejection message, not just the 400 — "no file
+        // chosen" is also a 400 and would keep this test green even if the
+        // route were re-enabled.
+        var disabledPost = Assert.IsType<BadRequestObjectResult>(
+            await model.OnPostAsync("pdf", "docx", null));
+        Assert.Contains("not supported", disabledPost.Value!.ToString());
 
         // The document -> PDF export is unaffected, and PDF stays a target.
         Assert.Equal("PageResult", model.OnGet("docx", null).GetType().Name);

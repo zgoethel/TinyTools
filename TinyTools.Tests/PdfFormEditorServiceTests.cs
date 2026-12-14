@@ -12,17 +12,22 @@ namespace TinyTools.Tests;
 /// <summary>
 /// End-to-end tests for the /pdf-editor backend: every element kind is
 /// written to a generated PDF fixture and re-verified independently with
-/// PdfPig (the writer and the verifier share no code). LibreOffice-backed
-/// fixtures self-skip when it is not installed (never in CI).
+/// PdfPig (the writer and the verifier share no code). Fixtures are
+/// hand-built blank/text pages (TestFiles) — the editor never reads page
+/// content, so the suite runs on a bare SDK machine without LibreOffice.
 /// </summary>
 public class PdfFormEditorServiceTests
 {
-    private static PdfFormEditorService CreateService() =>
-        new(new ConverterSettings(), NullLogger<PdfFormEditorService>.Instance);
+    private static PdfFormEditorService CreateService(ConverterSettings settings) =>
+        new(settings, NullLogger<PdfFormEditorService>.Instance);
 
-    private static async Task<byte[]> EditAsync(byte[] pdf, string elementsJson)
+    private static Task<byte[]> EditAsync(byte[] pdf, string elementsJson) =>
+        EditAsync(pdf, elementsJson, new ConverterSettings());
+
+    private static async Task<byte[]> EditAsync(
+        byte[] pdf, string elementsJson, ConverterSettings settings)
     {
-        var service = CreateService();
+        var service = CreateService(settings);
         await using var input = new MemoryStream(pdf);
         await using var output = await service.EditAsync(input, elementsJson);
         using var copy = new MemoryStream();
@@ -30,11 +35,7 @@ public class PdfFormEditorServiceTests
         return copy.ToArray();
     }
 
-    private static async Task<byte[]> FixtureAsync()
-    {
-        Assert.True(TestFiles.LibreOfficeAvailable, "LibreOffice is required to build the PDF fixture.");
-        return await TestFiles.BuildPagedPdfAsync(3);
-    }
+    private static byte[] Fixture() => TestFiles.BuildPagedTextPdf(3);
 
     private static string ElementJson(params string[] elements) =>
         "[" + string.Join(',', elements) + "]";
@@ -42,7 +43,7 @@ public class PdfFormEditorServiceTests
     [Fact]
     public async Task AllElementKinds_RoundTrip_ViaPdfPig()
     {
-        var pdf = await FixtureAsync();
+        var pdf = Fixture();
         var edited = await EditAsync(pdf, ElementJson(
             """{"kind":"text-field","page":1,"x":72,"y":700,"w":220,"h":24,"name":"full_name","value":"Jane Doe","fontSize":11,"color":"#1a1a1a"}""",
             """{"kind":"checkbox","page":1,"x":72,"y":660,"w":16,"h":16,"name":"i_agree","checked":true}""",
@@ -96,7 +97,7 @@ public class PdfFormEditorServiceTests
     [Fact]
     public async Task EditTwice_ExistingFieldsAndElementsSurvive()
     {
-        var pdf = await FixtureAsync();
+        var pdf = Fixture();
         var first = await EditAsync(pdf, ElementJson(
             """{"kind":"text-field","page":1,"x":72,"y":700,"w":200,"h":22,"name":"first","value":"one"}"""));
         var second = await EditAsync(first, ElementJson(
@@ -132,7 +133,7 @@ public class PdfFormEditorServiceTests
     [InlineData("""{"kind":"text-field","page":1,"x":72,"y":700,"w":200,"h":22,"name":"f","value":"   ","placeholder":true}""", "placeholder needs text")]
     public async Task InvalidElements_AreRejected(string elementJson, string expectedFragment)
     {
-        var pdf = await FixtureAsync();
+        var pdf = Fixture();
         var ex = await Assert.ThrowsAsync<ConversionException>(
             () => EditAsync(pdf, "[" + elementJson + "]"));
         Assert.Contains(expectedFragment, ex.Message);
@@ -141,7 +142,7 @@ public class PdfFormEditorServiceTests
     [Fact]
     public async Task DuplicateFieldNames_AreRejected()
     {
-        var pdf = await FixtureAsync();
+        var pdf = Fixture();
         var ex = await Assert.ThrowsAsync<ConversionException>(() => EditAsync(pdf, ElementJson(
             """{"kind":"text-field","page":1,"x":72,"y":700,"w":200,"h":22,"name":"same","value":""}""",
             """{"kind":"checkbox","page":1,"x":72,"y":660,"w":16,"h":16,"name":"same","checked":true}""")));
@@ -151,7 +152,7 @@ public class PdfFormEditorServiceTests
     [Fact]
     public async Task DuplicateRadioStates_AreRejected()
     {
-        var pdf = await FixtureAsync();
+        var pdf = Fixture();
         var ex = await Assert.ThrowsAsync<ConversionException>(() => EditAsync(pdf, ElementJson(
             """{"kind":"radio","page":1,"x":72,"y":700,"w":16,"h":16,"group":"g","state":"A","checked":false}""",
             """{"kind":"radio","page":1,"x":96,"y":700,"w":16,"h":16,"group":"g","state":"A","checked":true}""")));
@@ -161,7 +162,7 @@ public class PdfFormEditorServiceTests
     [Fact]
     public async Task ElementCap_IsEnforced()
     {
-        var pdf = await FixtureAsync();
+        var pdf = Fixture();
         var elements = string.Join(',', Enumerable.Range(0, PdfFormElementParser.MaxElements + 1)
             .Select(i => $$"""{"kind":"page-text","page":1,"x":72,"y":{{40 + i * 0.001}},"text":"line {{i}}"}"""));
         var ex = await Assert.ThrowsAsync<ConversionException>(() => EditAsync(pdf, "[" + elements + "]"));
@@ -171,7 +172,7 @@ public class PdfFormEditorServiceTests
     [Fact]
     public async Task NonAsciiValues_EncodeViaWinAnsi()
     {
-        var pdf = await FixtureAsync();
+        var pdf = Fixture();
         var edited = await EditAsync(pdf, ElementJson(
             """{"kind":"text-field","page":1,"x":72,"y":700,"w":200,"h":22,"name":"nordic","value":"Ælle ø æ — €"}""",
             """{"kind":"page-text","page":1,"x":72,"y":60,"text":"Ælle ø æ"}"""));
@@ -196,7 +197,7 @@ public class PdfFormEditorServiceTests
     [Fact]
     public async Task EmptyElementList_ReturnsTheInputUnmodified()
     {
-        var pdf = await FixtureAsync();
+        var pdf = Fixture();
         var edited = await EditAsync(pdf, "[]");
         using var document = PdfDocument.Open(edited);
         Assert.Equal(3, document.NumberOfPages);
@@ -206,7 +207,7 @@ public class PdfFormEditorServiceTests
     [Fact]
     public async Task MultilinePageText_LandsOnSeparateLines()
     {
-        var pdf = await FixtureAsync();
+        var pdf = Fixture();
         var edited = await EditAsync(pdf, ElementJson(
             """{"kind":"page-text","page":1,"x":72,"y":700,"w":100,"h":30,"text":"First line\nSecond line"}"""));
 
@@ -222,7 +223,7 @@ public class PdfFormEditorServiceTests
     [Fact]
     public async Task Widgets_AreListedInPageAnnots()
     {
-        var pdf = await FixtureAsync();
+        var pdf = Fixture();
         var edited = await EditAsync(pdf, ElementJson(
             """{"kind":"text-field","page":1,"x":72,"y":700,"w":200,"h":22,"name":"f1","value":""}""",
             """{"kind":"checkbox","page":1,"x":72,"y":660,"w":16,"h":16,"name":"f2"}""",
@@ -246,7 +247,7 @@ public class PdfFormEditorServiceTests
     [Fact]
     public async Task NoteFirst_WidgetsAndCrossPageRadioKids_AllLandInPageAnnots()
     {
-        var pdf = await FixtureAsync();
+        var pdf = Fixture();
         // Note FIRST so PdfSharp's typed page.Annotations collection creates
         // /Annots before any raw widget attach — the coexistence path the
         // raw-array append must share, not clobber. Radio kids then span two
@@ -270,7 +271,7 @@ public class PdfFormEditorServiceTests
     [Fact]
     public async Task EmptyFields_AppearancesStillDrawABorder()
     {
-        var pdf = await FixtureAsync();
+        var pdf = Fixture();
         var edited = await EditAsync(pdf, ElementJson(
             """{"kind":"text-field","page":1,"x":72,"y":700,"w":200,"h":22,"name":"empty_field","value":""}""",
             """{"kind":"dropdown","page":1,"x":72,"y":660,"w":140,"h":20,"name":"empty_choice","options":["A","B"],"selected":"A"}"""));
@@ -288,7 +289,7 @@ public class PdfFormEditorServiceTests
     [Fact]
     public async Task StickyNote_RespectsItsBox_AndOpensToShowTheText()
     {
-        var pdf = await FixtureAsync();
+        var pdf = Fixture();
         var edited = await EditAsync(pdf, ElementJson(
             // Resized note …
             """{"kind":"note","page":1,"x":400,"y":700,"w":200,"h":80,"text":"Big note."}""",
@@ -316,7 +317,7 @@ public class PdfFormEditorServiceTests
     [Fact]
     public async Task PlaceholderTextField_EmptyValueAndGrayHint()
     {
-        var pdf = await FixtureAsync();
+        var pdf = Fixture();
         var edited = await EditAsync(pdf, ElementJson(
             """{"kind":"text-field","page":1,"x":72,"y":700,"w":200,"h":22,"name":"ph","value":"Your name here","placeholder":true,"fontSize":11,"color":"#1a1a1a"}"""));
 
@@ -394,7 +395,7 @@ public class PdfFormEditorServiceTests
         // must not share code with the writer): a one-page PDF whose page
         // resources already define /F1 as ZapfChancery. The writer must add
         // Helvetica under a fresh key instead of clobbering /F1.
-        var pdf = BuildSinglePagePdf(new Dictionary<int, string>
+        var pdf = TestFiles.BuildPdfFromObjects(new Dictionary<int, string>
         {
             [1] = "<< /Type /Catalog /Pages 2 0 R >>",
             [2] = "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -431,7 +432,7 @@ public class PdfFormEditorServiceTests
         // /AcroForm pointing at an integer instead of a dictionary: the old
         // code NRE'd deep in FieldArray(); it must surface as a
         // ConversionException instead.
-        var pdf = BuildSinglePagePdf(new Dictionary<int, string>
+        var pdf = TestFiles.BuildPdfFromObjects(new Dictionary<int, string>
         {
             [1] = "<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>",
             [2] = "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -448,7 +449,7 @@ public class PdfFormEditorServiceTests
     public async Task NonArrayFieldList_IsAUserFacingError()
     {
         // A well-formed /AcroForm whose /Fields is not an array: same story.
-        var pdf = BuildSinglePagePdf(new Dictionary<int, string>
+        var pdf = TestFiles.BuildPdfFromObjects(new Dictionary<int, string>
         {
             [1] = "<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>",
             [2] = "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -461,37 +462,96 @@ public class PdfFormEditorServiceTests
         Assert.Contains("malformed", ex.Message);
     }
 
-    /// <summary>
-    /// Assembles a minimal PDF from numbered object bodies with a computed
-    /// xref table — for hostile structures no PDF generator produces.
-    /// </summary>
-    private static byte[] BuildSinglePagePdf(Dictionary<int, string> objects, string? content = null)
+    [Fact]
+    public async Task CheckedCheckbox_AppearanceScalesTheCheckmarkToTheBox()
     {
-        if (content is not null)
-        {
-            objects[5] = $"<< /Length {content.Length} >>\nstream\n{content}\nendstream";
-        }
+        // The /Yes appearance must draw the checkmark across the box, not
+        // as a sub-1pt speck in the corner: the path is authored in unit
+        // coordinates and scaled by (w, h). Regression: unscaled operands
+        // rendered a checked box indistinguishable from an unchecked one in
+        // appearance-painting viewers.
+        var edited = await EditAsync(TestFiles.BuildBlankPdf(), ElementJson(
+            """{"kind":"checkbox","page":1,"x":72,"y":700,"w":20,"h":10,"name":"c","checked":true}"""));
 
-        // Objects must be numbered 1..max with no gaps.
-        var count = objects.Keys.Max();
-        var sb = new StringBuilder();
-        sb.Append("%PDF-1.4\n");
-        var offsets = new Dictionary<int, long>();
-        foreach (var (number, body) in objects.OrderBy(o => o.Key))
-        {
-            offsets[number] = sb.Length;
-            sb.Append($"{number} 0 obj\n{body}\nendobj\n");
-        }
+        var raw = Encoding.Latin1.GetString(edited);
+        // 0.2*20=4, 0.35*10=3.5, 0.4*20=8, 0.15*10=1.5, 0.85*20=17, 0.75*10=7.5
+        Assert.Contains("4 3.5 m 8 1.5 l 17 7.5 l", raw);
+    }
 
-        var xrefOffset = sb.Length;
-        sb.Append($"xref\n0 {count + 1}\n0000000000 65535 f \n");
-        for (var i = 1; i <= count; i++)
-        {
-            sb.Append($"{offsets[i]:D10} 00000 n \n");
-        }
+    [Fact]
+    public async Task PageCountGuard_RejectsEvenWithNoElements()
+    {
+        // The documented "PDFs over 1000 pages are rejected even when you
+        // added nothing": the guard runs before any element write, so an
+        // empty element list still fails.
+        var ex = await Assert.ThrowsAsync<ConversionException>(() =>
+            EditAsync(TestFiles.BuildPagedTextPdf(3), "[]",
+                new ConverterSettings { PdfMaxPages = 2 }));
+        Assert.Contains("the limit is 2", ex.Message);
+    }
 
-        sb.Append($"trailer\n<< /Size {count + 1} /Root 1 0 R >>\nstartxref\n{xrefOffset}\n%%EOF\n");
-        return Encoding.Latin1.GetBytes(sb.ToString());
+    [Fact]
+    public async Task MalformedPageAnnots_IsAUserFacingError()
+    {
+        // /Annots present but not an array: same hostile-input posture as
+        // /AcroForm and /Fields — a ConversionException, not an NRE.
+        var pdf = TestFiles.BuildPdfFromObjects(new Dictionary<int, string>
+        {
+            [1] = "<< /Type /Catalog /Pages 2 0 R >>",
+            [2] = "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            [3] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots 42 >>",
+        });
+
+        var ex = await Assert.ThrowsAsync<ConversionException>(() => EditAsync(pdf, ElementJson(
+            """{"kind":"text-field","page":1,"x":72,"y":700,"w":200,"h":22,"name":"f","value":""}""")));
+        Assert.Contains("malformed", ex.Message);
+    }
+
+    [Fact]
+    public async Task MalformedPageFont_IsAUserFacingError()
+    {
+        // Page-text writes into the page's /Font resource dictionary: a
+        // non-dictionary /Font must surface as a ConversionException (it
+        // used to NRE into the generic wrapper).
+        var pdf = TestFiles.BuildPdfFromObjects(new Dictionary<int, string>
+        {
+            [1] = "<< /Type /Catalog /Pages 2 0 R >>",
+            [2] = "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            [3] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] " +
+                  "/Resources << /Font 42 >> >>",
+        });
+
+        var ex = await Assert.ThrowsAsync<ConversionException>(() => EditAsync(pdf, ElementJson(
+            """{"kind":"page-text","page":1,"x":72,"y":60,"text":"Hello.","fontSize":12}""")));
+        Assert.Contains("malformed", ex.Message);
+    }
+
+    [Fact]
+    public async Task AppearanceFontSize_IsClampedToTheBoxHeight()
+    {
+        // A 40pt font in a 10pt-tall box would push the drawn baseline below
+        // the clip: both /DA and the appearance stream shrink to max(2, H-2).
+        var edited = await EditAsync(TestFiles.BuildBlankPdf(), ElementJson(
+            """{"kind":"text-field","page":1,"x":72,"y":700,"w":200,"h":10,"name":"tiny","value":"x","fontSize":40}"""));
+
+        var raw = Encoding.Latin1.GetString(edited);
+        Assert.Matches(@"/DA\s*\(?\s*/Helv 8 Tf", raw);
+        Assert.Contains("BT /F1 8 Tf", raw);
+    }
+
+    [Fact]
+    public async Task DropdownArrow_IsSkippedUnderTwentyPtWidth()
+    {
+        // The down-arrow glyph needs ~20pt of width to sit clear of the
+        // text; narrower boxes render the selection only.
+        var edited = await EditAsync(TestFiles.BuildBlankPdf(), ElementJson(
+            """{"kind":"dropdown","page":1,"x":72,"y":700,"w":16,"h":20,"name":"narrow","options":["A","B"],"selected":"A"}""",
+            """{"kind":"dropdown","page":1,"x":120,"y":700,"w":40,"h":20,"name":"wide","options":["A","B"],"selected":"A"}"""));
+
+        var raw = Encoding.Latin1.GetString(edited);
+        // "0.6 w 0 G" opens the arrow stroke — exactly the wide one draws it.
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(raw, @"0\.6 w 0 G").Count);
+        Assert.Contains("26 7 m 32 3 l 38 7 l", raw); // w-14, (h-6)/2, (h-6)/2-4 for w=40, h=20
     }
 
     private static string? NameOf(AcroFieldBase field) =>

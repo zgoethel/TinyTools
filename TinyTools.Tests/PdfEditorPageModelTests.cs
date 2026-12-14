@@ -84,7 +84,10 @@ public class PdfEditorPageModelTests
     public async Task HappyPathDownloadsEditedPdfNamedAfterSource()
     {
         var model = CreateModel();
-        var pdf = await TestFiles.BuildPdfAsync();
+        // Hand-built fixture (no LibreOffice needed): the page model never
+        // reads page content, it only exercises the upload → edit → download
+        // channel.
+        var pdf = TestFiles.BuildBlankPdf();
         var file = new FakeFile("contract.pdf", pdf);
 
         var elements = """
@@ -102,11 +105,27 @@ public class PdfEditorPageModelTests
     public async Task EmptyElementListStillDownloadsThePdf()
     {
         var model = CreateModel();
-        var pdf = await TestFiles.BuildPdfAsync();
+        var pdf = TestFiles.BuildBlankPdf();
         var file = new FakeFile("plain.pdf", pdf);
 
         var result = await model.OnPostAsync(file, "[]");
 
         Assert.IsType<FileStreamResult>(result);
+    }
+
+    [Theory]
+    [InlineData("bad\u0007name.pdf", "badname-edited.pdf")]   // control chars stripped
+    [InlineData("../../etc/passwd.pdf", "passwd-edited.pdf")]   // path separators collapse
+    [InlineData("\u0001\u0002.pdf", "document-edited.pdf")]   // nothing left → fallback
+    public async Task DownloadNameIsSanitized(string uploadName, string expected)
+    {
+        // file.FileName is client-controlled: it must not be able to break
+        // the Content-Disposition header write or smuggle a path.
+        var model = CreateModel();
+        var file = new FakeFile(uploadName, TestFiles.BuildBlankPdf());
+
+        var result = Assert.IsType<FileStreamResult>(await model.OnPostAsync(file, "[]"));
+        Assert.Contains(expected,
+            model.HttpContext.Response.Headers.ContentDisposition.ToString());
     }
 }
