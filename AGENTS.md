@@ -157,6 +157,14 @@ touching the project. See README.md for user-facing setup.
   math normalizes the two converted corners with min/max — a naive
   `br - tl` goes negative under 90/270° — and resize anchors the display
   top-left corner, whose user-space identity depends on the rotation).
+  Failed renders are a first-class state: `renderFailed` nulls the
+  viewport/page proxies and clears the overlay, so a blank canvas means an
+  inert editor (no edits riding on an invisible page); `renderOverlay`,
+  pointermove and the X/Y input bounds each guard against null proxies,
+  and `loadFile` nulls the proxies at commit time (not just on rollback)
+  so the pointer guard's null check really does block the stale-document
+  window. The Enter-key guard blocks implicit submit for every focused
+  control except TEXTAREA/BUTTON.
   Quirks: radio buttons are written parent/kids (parent `/FT /Btn` + `/Ff
   32768` + `/T` group + `/V`, kids with `/Parent`, `/MK /CA`, `/AP` state +
   `/Off`, and per-kid `/AS` = own state or `/Off` — PdfPig and standard

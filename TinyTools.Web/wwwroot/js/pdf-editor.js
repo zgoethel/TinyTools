@@ -706,6 +706,14 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
     }
 
     function renderOverlay() {
+        // No page is currently painted (a failed render drops the viewport
+        // proxies — see renderFailed): there is no display space to place
+        // boxes in, so the overlay stays empty instead of elBox throwing on
+        // a null viewport. The next successful render repaints the boxes.
+        if (!state.cssViewport) {
+            overlay.textContent = '';
+            return;
+        }
         overlay.textContent = '';
         state.elements.forEach(function (el) {
             if (el.page === state.page) {
@@ -795,8 +803,10 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
     function xywHRows(el, withSize) {
         var frag = document.createDocumentFragment();
         // Bound the X/Y inputs by the element's own page's view box when
-        // cached (falls back to the displayed page's view).
-        var v = state.views[el.page] || state.view;
+        // cached (falls back to the displayed page's view; with neither —
+        // e.g. right after a failed render dropped the proxies — fall back
+        // to the server's placement limits, which re-check on submit).
+        var v = state.views[el.page] || state.view || [0, 0, 4096, 4096];
         var row = document.createElement('div');
         row.className = 'row g-1 mb-2';
         function cell(labelText, control) {
@@ -1104,6 +1114,10 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
 
     overlay.addEventListener('pointermove', function (e) {
         if (!drag) { return; }
+        // A render can fail mid-drag and drop the viewport proxies
+        // (renderFailed): stop tracking instead of throwing on the null
+        // viewport. pointerup still finalizes and clears the drag.
+        if (!state.cssViewport || !state.view) { return; }
         var pt = cssToPdf(e.clientX, e.clientY);
         var v = state.view;
         // Ctrl (or Cmd) held during a drag bypasses grid + element snapping.
@@ -1282,6 +1296,14 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
             state.elements = [];
             state.selectedId = null;
             state.views = {};
+            // Drop the previous document's viewport/page proxies NOW: they
+            // stay stale until renderPage repaints, and in that window the
+            // pointer guard (which only checks for null) would happily run
+            // a creation drag through the OLD document's viewport into the
+            // NEW document's empty element list.
+            state.pdfPage = null;
+            state.view = null;
+            state.cssViewport = null;
             cachePageViews(pdf); // fire-and-forget; clampToPage falls back meanwhile
             await renderPage();
             // Reveal the editor ONLY after the first page rendered: a render
@@ -1326,8 +1348,12 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
     fileInput.addEventListener('change', function () {
         var file = fileInput.files[0];
         if (!file) { return; }
+        // Clear immediately: an <input type="file"> whose value is unchanged
+        // fires no change event, so re-picking the SAME file (retry after a
+        // failed load, or replace the open document) would silently do
+        // nothing. The File object stays valid after the reset.
+        fileInput.value = '';
         if (data.maxBytes && file.size > data.maxBytes) {
-            fileInput.value = '';
             showError('"' + file.name + '" is ' + formatBytes(file.size) +
                 ', over the limit of ' + formatBytes(data.maxBytes) + '.');
             return;
@@ -1346,8 +1372,17 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
 
     // Rendering a parsed page can still fail (corrupt content stream, canvas
     // error): surface it instead of leaving an unhandled rejection and a
-    // canvas that no longer matches state.page.
+    // canvas that no longer matches state.page. The failed render already
+    // resized/cleared the canvas and committed its proxies, so also drop
+    // those proxies and the stale overlay: without this the editor stays
+    // interactive on a blank canvas and edits ride along on an invisible
+    // page. Page nav / zoom / re-upload all re-run renderPage, which
+    // repopulates everything on success.
     function renderFailed(err) {
+        state.pdfPage = null;
+        state.view = null;
+        state.cssViewport = null;
+        overlay.textContent = '';
         showError('Could not render page ' + state.page +
             (err && err.message ? ': ' + err.message : '.'));
     }
@@ -1394,17 +1429,19 @@ const PDFJS_BASE = new URL('../lib/pdfjs/', import.meta.url).href;
 
     // -------------------------------------------------------------- download
 
-    // Enter in a single-line props input must NOT implicitly submit the
-    // form: the Download button is its submit button, so a stray Enter
-    // would start a surprise download mid-edit. Textareas keep their
-    // newlines; the button itself still submits when focused.
+    // Enter inside the form must NOT implicitly submit it: the Download
+    // button is the submit button, so a stray Enter would start a surprise
+    // download mid-edit. That covers every focused control EXCEPT textareas
+    // (Enter means newline) and buttons (Enter means "activate me" — the
+    // Download button itself must still submit). So selects (page picker,
+    // dropdown value), checkboxes (placeholder / read-only / checked /
+    // selected) and all input kinds are guarded, not just text fields.
     form.addEventListener('keydown', function (e) {
         if (e.key !== 'Enter') { return; }
         var t = e.target;
-        if (t && t.tagName === 'INPUT' &&
-            (t.type === 'text' || t.type === 'number' || t.type === 'search')) {
-            e.preventDefault();
-        }
+        if (!t || !t.tagName) { return; }
+        if (t.tagName === 'TEXTAREA' || t.tagName === 'BUTTON') { return; }
+        e.preventDefault();
     });
 
     form.addEventListener('submit', async function (e) {

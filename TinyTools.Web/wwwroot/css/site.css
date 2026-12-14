@@ -168,23 +168,6 @@ body {
   -webkit-user-select: none;
 }
 
-/* Phone-ish widths: stack instead — the stage goes full width and the
-   panel drops below it (scroll-reachable; the sidebar layout above only
-   works when ~19rem of panel + a usable stage fit side by side). */
-@media (max-width: 36rem) {
-  .pdf-stage {
-    flex-basis: 100%;
-  }
-
-  /* Stacked, the panel sits on its own flex line: the fixed 19rem plus
-     flex-shrink: 0 would overflow ~320px phones — let it fill the width. */
-  .pdf-props {
-    flex-basis: 100%;
-    width: auto;
-    flex-shrink: 1;
-  }
-}
-
 #pageWrap {
   background: #fff;
   box-shadow: 0 2px 14px rgba(36, 49, 46, 0.28);
@@ -352,6 +335,25 @@ body {
   border: 1px solid #ddd8d0;
   border-radius: 0.5rem;
   padding: 0.85rem;
+}
+
+/* Phone-ish widths: stack instead — the stage goes full width and the
+   panel drops below it (scroll-reachable; the sidebar layout above only
+   works when ~19rem of panel + a usable stage fit side by side).
+   NB: this block must stay BELOW the base .pdf-props/.pdf-stage rules —
+   equal-specificity rules later in the file would silently win. */
+@media (max-width: 36rem) {
+  .pdf-stage {
+    flex-basis: 100%;
+  }
+
+  /* Stacked, the panel sits on its own flex line: the fixed 19rem plus
+     flex-shrink: 0 would overflow ~320px phones — let it fill the width. */
+  .pdf-props {
+    flex-basis: 100%;
+    width: auto;
+    flex-shrink: 1;
+  }
 }
 
 /* Cohesive editor toolbar: grouped icon controls in a sticky bar. Tool
