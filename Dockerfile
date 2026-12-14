@@ -3,16 +3,17 @@
 # inherit across stages) in each stage that uses it.
 ARG APT_TOOLS="libreoffice-writer-nogui fonts-liberation2 fonts-crosextra-carlito fonts-crosextra-caladea potrace"
 
-# npm stage: assembles pdf.js into TinyTools.Web/wwwroot/lib/pdfjs from the
-# pinned pdfjs-dist dependency (the postinstall hook runs
-# scripts/copy-pdfjs.mjs). pdfjs-dist needs Node >= 22.13 — newer than the
+# npm stage: assembles the generated web assets under
+# TinyTools.Web/wwwroot/lib (pdf.js + Bootstrap) from the pinned npm
+# dependencies — the postinstall hook runs scripts/copy-pdfjs.mjs and
+# scripts/copy-bootstrap.mjs. pdfjs-dist needs Node >= 22.13 — newer than the
 # SDK image's apt nodejs — so it gets its own stage; the build stage just
 # copies the assembled directory in. Kept ABOVE build because BuildKit
 # refuses forward stage references.
-FROM node:24-slim AS pdfjs
+FROM node:24-slim AS webassets
 WORKDIR /repo
 COPY package.json package-lock.json ./
-COPY scripts/copy-pdfjs.mjs scripts/
+COPY scripts/copy-pdfjs.mjs scripts/copy-bootstrap.mjs scripts/
 RUN npm ci
 
 # Build stage
@@ -31,9 +32,10 @@ RUN arch=$(dpkg --print-architecture | sed 's/^amd64$/x64/') \
  && dotnet restore TinyTools.Web/TinyTools.Web.csproj -r linux-$arch
 
 COPY TinyTools.Web/ TinyTools.Web/
-# pdf.js is generated, not committed: copied in from the pdfjs stage (the
-# repo's own wwwroot/lib/pdfjs is git-ignored and .dockerignored).
-COPY --from=pdfjs /repo/TinyTools.Web/wwwroot/lib/pdfjs TinyTools.Web/wwwroot/lib/pdfjs/
+# The generated web assets (pdf.js, Bootstrap) are not committed: copied in
+# whole from the webassets stage (the repo's own wwwroot/lib is git-ignored
+# and .dockerignored, so the copy above never carries them).
+COPY --from=webassets /repo/TinyTools.Web/wwwroot/lib TinyTools.Web/wwwroot/lib/
 # Pin the RID to the build architecture: Magick.NET-Q16-AnyCPU otherwise copies
 # every supported RID's native ImageMagick (~300 MB) into the publish output.
 RUN arch=$(dpkg --print-architecture | sed 's/^amd64$/x64/') \

@@ -39,16 +39,16 @@ Windows is not exercised by the project; if your executables are not on `PATH`,
 point `Converter:LibreOfficePath` / `Converter:PotracePath` at them (see
 [Converter settings](#converter-settings-appsettingsjson)).
 
-The **PDF form editor** (`/pdf-editor`) additionally needs its pdf.js
-assets in `wwwroot/lib/pdfjs` — they are no longer committed but installed
-from npm (pinned in `package.json`) by `npm ci`, whose postinstall script
-copies exactly the runtime files into place. That needs Node.js 22.13+
-(`nvm install --lts` gets you there); the Docker image and CI do it
-automatically. Without this step every other tool still works — only
-`/pdf-editor` fails to load.
+The site's front-end assets are **generated, not committed**: `npm ci` at the
+repo root installs the exact-pinned Bootstrap and pdf.js packages
+(`package.json`) and its postinstall scripts copy exactly the runtime files
+into `wwwroot/lib`. That needs Node.js 22.13+ (`nvm install --lts` gets you
+there); the Docker image and CI do it automatically. Without this step the
+pages load unstyled and `/pdf-editor` fails — every other tool's back end is
+unaffected.
 
 ```bash
-npm ci                                     # once, for /pdf-editor's pdf.js
+npm ci                                     # once, for Bootstrap + pdf.js
 dotnet run --project TinyTools.Web        # http://localhost:5049
 dotnet run --project TinyTools.Web --launch-profile https   # https://localhost:7273
 ```
@@ -66,8 +66,8 @@ the suite passes on a bare SDK machine.
 ## Platform Specifications
 
 - **.NET SDK:** 10.0 (target framework `net10.0`; SDK 10.0.404 is used locally)
-- **Web:** ASP.NET Core Razor Pages (`.cshtml`) with Bootstrap 5 / jQuery from the
-  default template — intentionally simple, no SPA framework or JS build step
+- **Web:** ASP.NET Core Razor Pages (`.cshtml`) with Bootstrap 5 (generated from
+  npm — see above), plain vanilla JS, no SPA framework or JS build step
 - **Tests:** xUnit
 - **Solution format:** `.slnx` (the XML solution format introduced with .NET 10;
   requires SDK 10+ or a recent Visual Studio)

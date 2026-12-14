@@ -481,6 +481,8 @@ $RECYCLE.BIN/
 # Vim temporary swap files
 *.swp
 
-# Generated web assets: pdf.js is installed from npm (pinned in
-# package.json) and copied here by scripts/copy-pdfjs.mjs on `npm ci`.
+# Generated web assets: pdf.js and Bootstrap are installed from npm (pinned
+# in package.json) and copied here by scripts/copy-pdfjs.mjs +
+# scripts/copy-bootstrap.mjs on `npm ci`.
 TinyTools.Web/wwwroot/lib/pdfjs/
+TinyTools.Web/wwwroot/lib/bootstrap/

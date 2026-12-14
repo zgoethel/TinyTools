@@ -94,23 +94,30 @@ touching the project. See README.md for user-facing setup.
   `:root` tokens (`--tt-accent` #3e6e64 eucalyptus, `--tt-paper` #fbfaf8,
   `--tt-ink` #24312e) and are pushed into Bootstrap via `--bs-*` overrides;
   there is exactly one accent — don't add a second hue.
-- `TinyTools.Web/wwwroot/lib/` — vendored Bootstrap/jQuery that came with the
-  project template (no libman manifest; don't hand-edit, refresh from a newer
-  template). **pdf.js is NOT vendored anymore**: `lib/pdfjs/` is generated,
-  git-ignored and .dockerignored — `npm ci` at the repo root installs the
-  exact-pinned `pdfjs-dist` (root `package.json`, currently 6.5.438, Apache-2.0)
-  and its postinstall hook (`scripts/copy-pdfjs.mjs`) copies the runtime files
-  into `lib/pdfjs/` in the layout `pdf-editor.js` expects: `build/pdf.min.mjs`
-  + `build/pdf.worker.min.mjs` renamed to the top level, plus whole
-  `cmaps/`/`standard_fonts/`/`wasm/` dirs (wasm/ carries the decoder LICENSE
-  files next to the binaries — keep copying it whole) and the LICENSE.
-  Bumping = change the pin in `package.json`, `npm install`, commit the
-  refreshed `package-lock.json`. The Docker **pdfjs** stage (node:24-slim,
-  placed above `build` — BuildKit refuses forward refs) runs the same
-  `npm ci` and the build stage copies the assembled dir in before publish.
-  pdfjs-dist needs Node ≥ 22.13, hence the dedicated stage instead of apt's
-  nodejs. The `lib/** linguist-vendored` rule in `.gitattributes` now only
-  covers Bootstrap/jQuery.
+- `TinyTools.Web/wwwroot/lib/` — **entirely generated, nothing vendored**:
+  git-ignored and .dockerignored; `npm ci` at the repo root installs the
+  exact-pinned packages (root `package.json`) and the postinstall hook runs
+  `scripts/copy-pdfjs.mjs` + `scripts/copy-bootstrap.mjs`.
+  **Bootstrap** (5.3.3, MIT) is copied min-only (`dist/css/bootstrap.min.css`,
+  `dist/js/bootstrap.bundle.min.js` — the BUNDLE variant carries Popper — and
+  LICENSE renamed to `LICENSE.txt` for the licenses-modal link) into the
+  `dist/…` paths `_Layout.cshtml` already references; the package's
+  unminified/maps/RTL files are never served and stay out of git.
+  **jQuery and the jquery-validation stack are GONE** (deleted, not npm-ified):
+  Bootstrap 5 needs no jQuery, every app script is vanilla, no page used
+  `data-val` attributes and `_ValidationScriptsPartial.cshtml` was referenced
+  by nothing — the template's dead weight. Bumping a lib = change the pin in
+  `package.json`, `npm install`, commit the refreshed `package-lock.json`.
+  pdf.js: `lib/pdfjs/` is the layout `pdf-editor.js` expects —
+  `build/pdf.min.mjs` + `build/pdf.worker.min.mjs` renamed to the top level,
+  plus whole `cmaps/`/`standard_fonts/`/`wasm/` dirs (wasm/ carries the decoder
+  LICENSE files next to the binaries — keep copying it whole) and the LICENSE.
+  pdfjs-dist (6.5.438, Apache-2.0) needs Node ≥ 22.13, hence the dedicated
+  Docker **webassets** stage (node:24-slim, placed above `build` — BuildKit
+  refuses forward refs) running the same `npm ci`; the build stage copies the
+  whole assembled `wwwroot/lib` dir in before publish. The
+  `lib/** linguist-vendored` rule in `.gitattributes` is now only a guard
+  against hand-re-vendoring.
 - Footer: copyright + a static "Open-source licenses" modal (plain markup in
   `_Layout.cshtml`, Bootstrap modal only — no new deps). Keep the component
   list in sync when dependencies or container tools change.
@@ -281,9 +288,10 @@ touching the project. See README.md for user-facing setup.
   LibreOffice (`TestFiles.BuildPdfAsync`); LibreOffice-dependent tests return
   early when it is not installed.
 - `Dockerfile` + `docker-compose.yml` — multi-stage image (node:24-slim
-  `pdfjs` → sdk:10.0 `build` → aspnet:10.0 `runtime`; the `pdfjs` stage
-  runs `npm ci` so the generated `wwwroot/lib/pdfjs` is assembled inside the
-  image, and `build` copies it in before publish; runtime stage installs
+  `webassets` → sdk:10.0 `build` → aspnet:10.0 `runtime`; the `webassets`
+  stage runs `npm ci` so the generated `wwwroot/lib` (pdf.js + Bootstrap) is
+  assembled inside the image, and `build` copies the whole dir in before
+  publish; runtime stage installs
   headless LibreOffice); compose serves
   the app on host port 8080. The Dockerfile also carries a **`ci-test`** stage
   (between `build` and `runtime` — BuildKit rejects forward stage references)
@@ -505,7 +513,7 @@ Common commands (see README.md for full details; in shells that don't source
 `~/.zprofile`, use the full `/usr/local/share/dotnet/dotnet` path — see quirks):
 
 ```bash
-npm ci                                      # once, for /pdf-editor's pdf.js
+npm ci                                      # once, for the generated web assets
 dotnet build TinyTools.slnx
 dotnet run --project TinyTools.Web          # http://localhost:5049
 dotnet test TinyTools.slnx
