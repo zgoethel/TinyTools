@@ -143,3 +143,361 @@ body {
 .card {
   --bs-card-bg: #fff;
 }
+
+/* ---- /pdf-editor ----
+   The editor is a canvas + an absolutely-positioned DOM overlay; element
+   boxes are styled per kind so the preview approximates what the server
+   writes (Base-14 Helvetica appearances, black checkbox/radio glyphs,
+   yellow sticky notes). Brand accent marks selection/creation. */
+.pdf-stage {
+  background: #eceae6;
+  border: 1px solid #ddd8d0;
+  border-radius: 0.5rem;
+  padding: 1rem;
+  overflow: auto;
+  max-height: 72vh;
+  /* flex-basis 0, NOT auto: the stage's content (a zoomed canvas can be
+     thousands of px) must not feed the flex line-breaking algorithm — with
+     basis auto it forces the properties panel to wrap below the stage on
+     any window narrower than the canvas, stranding the panel under the
+     72vh stage. Basis 0 keeps the panel a sidebar at any width; the stage
+     scrolls internally (min-width: 0 + overflow: auto). */
+  flex-basis: 0;
+  min-width: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#pageWrap {
+  background: #fff;
+  box-shadow: 0 2px 14px rgba(36, 49, 46, 0.28);
+}
+
+#overlay {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+
+#overlay.creating {
+  cursor: crosshair;
+}
+
+.pdf-el {
+  position: absolute;
+  box-sizing: border-box;
+  cursor: move;
+}
+
+.pdf-el.create-band {
+  border: 1.5px dashed var(--tt-accent);
+  background: var(--tt-accent-soft);
+  cursor: crosshair;
+  pointer-events: none;
+}
+
+.pdf-el.selected {
+  outline: 2px solid var(--tt-accent);
+  outline-offset: 1px;
+}
+
+.el-text-field,
+.el-dropdown {
+  /* NO overflow:hidden here: it would clip the resize handle (a child
+     positioned outside the box) down to a ~5px sliver of hit area. The
+     text child (.el-text) clips itself instead. */
+  border: 1.5px dashed var(--tt-accent);
+  background: rgba(255, 255, 255, 0.6);
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  padding: 0 2px;
+}
+
+.el-text {
+  font-family: Helvetica, Arial, sans-serif;
+  overflow: hidden;
+  text-overflow: clip;
+  /* Flex items default to min-width:auto, which lets a long unbroken
+     string push the span past the box; clamp both axes so the span's own
+     overflow:hidden does the clipping the old parent rule used to (the
+     vertical clamp mirrors the server's font-size-to-box clamp — a big
+     font in a short box must not spill out of the dashed border). */
+  min-width: 0;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.dd-arrow {
+  margin-left: auto;
+  flex-shrink: 0;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid #444;
+}
+
+.el-checkbox,
+.el-radio {
+  border: 1.5px solid var(--tt-accent);
+  background: rgba(255, 255, 255, 0.75);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--tt-ink);
+}
+
+.el-checkbox svg {
+  width: 74%;
+  height: 74%;
+}
+
+.el-radio {
+  border-radius: 50%;
+}
+
+.radio-dot {
+  width: 52%;
+  height: 52%;
+  border-radius: 50%;
+  background: var(--tt-accent);
+}
+
+.el-note {
+  background: #ffe98a;
+  border: 1px solid #d9b64e;
+  border-radius: 2px;
+  box-shadow: 1px 1px 3px rgba(36, 49, 46, 0.35);
+  /* NO overflow:hidden here — it would clip the resize handle to a sliver
+     (the exact bug fixed for the field kinds). .note-text self-clips. */
+  padding: 2px;
+  display: flex;
+}
+
+/* Fixed small size on purpose: a sticky note is an annotation icon, not a
+   text box — the font does not scale with the page zoom. */
+.note-text {
+  font-family: Helvetica, Arial, sans-serif;
+  font-size: 10px;
+  line-height: 1.2;
+  color: #4d3f10;
+  white-space: pre-wrap;
+  word-break: break-word;
+  min-width: 0;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
+}
+
+.el-page-text {
+  /* No overflow:hidden — same resize-handle clipping reason as
+     .el-text-field; .pt-text clips itself. */
+  border: 1.5px dashed transparent;
+  display: flex;
+  align-items: flex-start;
+}
+
+.el-page-text.selected {
+  border-color: var(--tt-accent);
+}
+
+.pt-text {
+  font-family: Helvetica, Arial, sans-serif;
+  white-space: pre;
+  width: max-content;
+  /* Self-clipping (the parent .el-page-text no longer clips, so the
+     resize handle stays hittable); max-content width is capped here. */
+  max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
+}
+
+.resize-handle {
+  position: absolute;
+  right: -6.5px;
+  bottom: -6.5px;
+  /* Centered on the corner and big enough to grab: the old 11px handle
+     sat half outside the box and (before the overflow:hidden fix) only
+     its inner sliver was hit-testable. */
+  width: 13px;
+  height: 13px;
+  background: #fff;
+  border: 1.5px solid var(--tt-accent);
+  border-radius: 2px;
+  cursor: nwse-resize;
+}
+
+.pdf-props {
+  width: 19rem;
+  flex-shrink: 0;
+  background: #fff;
+  border: 1px solid #ddd8d0;
+  border-radius: 0.5rem;
+  padding: 0.85rem;
+}
+
+/* Phone-ish widths: stack instead — the stage goes full width and the
+   panel drops below it (scroll-reachable; the sidebar layout above only
+   works when ~19rem of panel + a usable stage fit side by side).
+   NB: this block must stay BELOW the base .pdf-props/.pdf-stage rules —
+   equal-specificity rules later in the file would silently win. */
+@media (max-width: 36rem) {
+  .pdf-stage {
+    flex-basis: 100%;
+  }
+
+  /* Stacked, the panel sits on its own flex line: the fixed 19rem plus
+     flex-shrink: 0 would overflow ~320px phones — let it fill the width. */
+  .pdf-props {
+    flex-basis: 100%;
+    width: auto;
+    flex-shrink: 1;
+  }
+}
+
+/* Cohesive editor toolbar: grouped icon controls in a sticky bar. Tool
+   buttons keep the .tool-btn/data-tool contract pdf-editor.js wires; the
+   active tool and the grid toggle fill with the brand accent (the one hue). */
+.editor-bar {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  /* Tight column gap between items on one line; a larger ROW gap so the
+     wrapped lines on narrow screens don't crowd each other. */
+  column-gap: 0.25rem;
+  row-gap: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  margin-bottom: 0.75rem;
+  background: #fff;
+  border: 1px solid #e4dfd7;
+  border-radius: 0.7rem;
+  box-shadow: 0 2px 12px rgba(36, 49, 46, 0.10);
+}
+
+.bar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
+  padding: 0.15rem;
+  background: #f3f1ec;
+  border-radius: 0.5rem;
+}
+
+.bar-sep {
+  width: 1px;
+  align-self: stretch;
+  margin: 0.2rem 0.3rem;
+  background: #e4dfd7;
+}
+
+.bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+/* Right-align the actions via the GROUP side, not margin-left: auto on
+   .bar-actions itself: an auto margin on the actions follows them onto
+   whatever wrapped line they land on (dragging them to the END of that
+   line), while margin-end auto on the last group only takes effect when
+   both sit on the same line — so when the actions wrap to their own line
+   on narrow screens they start at the beginning of it, as intended. */
+.bar-group:has(+ .bar-actions) {
+  margin-right: auto;
+}
+
+.bar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  height: 2rem;
+  min-width: 2rem;
+  padding: 0 0.4rem;
+  border: 0;
+  border-radius: 0.4rem;
+  background: transparent;
+  color: var(--tt-ink);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.bar-btn svg {
+  width: 1.05rem;
+  height: 1.05rem;
+  flex-shrink: 0;
+}
+
+.bar-btn:hover:not(:disabled):not(.active) {
+  background: #e8e4db;
+}
+
+.bar-btn:focus-visible {
+  outline: 2px solid var(--tt-accent);
+  outline-offset: 1px;
+}
+
+.bar-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.bar-btn.active {
+  background: var(--tt-accent);
+  color: #fff;
+}
+
+.bar-btn-text {
+  font-variant-numeric: tabular-nums;
+  min-width: 3.2rem;
+}
+
+.bar-btn-label {
+  font-weight: 500;
+}
+
+.bar-btn-primary {
+  background: var(--tt-accent);
+  color: #fff;
+}
+
+.bar-btn-primary:hover:not(:disabled) {
+  filter: brightness(0.93);
+}
+
+/* Grid overlay (renderGrid in pdf-editor.js paints the 10 pt lines) and the
+   element snap guides drawn during move/resize drags. */
+#gridLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: none;
+}
+
+#gridLayer.on {
+  display: block;
+}
+
+.snap-guide {
+  position: absolute;
+  pointer-events: none;
+}
+
+.snap-guide.v {
+  width: 0;
+  border-left: 1px dashed var(--tt-accent);
+}
+
+.snap-guide.h {
+  height: 0;
+  border-top: 1px dashed var(--tt-accent);
+}
+
+.color-input {
+  width: 3.5rem;
+  padding: 0.1rem 0.2rem;
+}

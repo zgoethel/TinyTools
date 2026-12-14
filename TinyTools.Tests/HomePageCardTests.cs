@@ -53,6 +53,17 @@ public class HomePageCardTests
     }
 
     [Fact]
+    public void ToolCardsCoverTheNonConverterTools()
+    {
+        // /resize and /pdf-editor are not registry routes; both must surface
+        // as home-page tool cards.
+        var cards = CreateModel().ToolCards;
+
+        Assert.Contains(cards, c => c.Url == "/resize");
+        Assert.Contains(cards, c => c.Url == "/pdf-editor");
+    }
+
+    [Fact]
     public void DisabledRouteGetsNoHomeCard()
     {
         // Soft-disabled routes stay registered but must not surface as tiles.

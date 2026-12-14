@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http.Features;
 using TinyTools.Web.Tools;
 using TinyTools.Web.Tools.Converters;
+using TinyTools.Web.Tools.PdfFormEditor;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -16,6 +17,14 @@ if (converterSettings.ImageMaxPixels <= 0)
 {
     // A zero/negative budget would reject every image; fall back to default.
     converterSettings.ImageMaxPixels = new ConverterSettings().ImageMaxPixels;
+}
+
+if (converterSettings.PdfMaxPages <= 0)
+{
+    // Same foot-gun as the pixel budget: a zero/negative page limit would
+    // reject every PDF (the /pdf-editor page-count guard and the PDF
+    // converters).
+    converterSettings.PdfMaxPages = new ConverterSettings().PdfMaxPages;
 }
 builder.Services.AddSingleton(converterSettings);
 // Multipart framing adds bytes on top of the file itself, so the server-side
@@ -39,6 +48,9 @@ builder.Services.AddSingleton<RasterToSvgConverter>();
 // The /resize tool is not a from->to conversion, so it sits outside the
 // registry; it shares the raster plumbing and upload limits.
 builder.Services.AddSingleton<ImageResizeService>();
+// The PDF form editor is likewise not a from->to conversion; it shares the
+// upload limits and the PdfMaxPages page-count guard.
+builder.Services.AddSingleton<PdfFormEditorService>();
 builder.Services.AddSingleton(sp => new ConversionRegistry(
 [
     // One family route covers every document x document pair (doc, DOCX,

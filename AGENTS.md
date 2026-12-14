@@ -76,10 +76,11 @@ touching the project. See README.md for user-facing setup.
   tag-helper-rendered action seeds the initial submit URL until JS rewrites
   it, and the FormTagHelper injects the antiforgery token; the submit button
   ships server-side disabled, so conversion requires JS (as before this
-  feature). Quirk: the form must keep `asp-page="/Converter/Index"`
-  so the FormTagHelper injects the antiforgery token — a plain
-  `<form method="post">` gets 400 on submit even though JS rewrites
-  `form.action`.
+  feature). The form keeps `asp-page="/Converter/Index"` + `asp-route-*` for
+  the initial action URL (JS rewrites it); the antiforgery token itself is
+  injected by the FormTagHelper into **every** server-rendered
+  `<form method="post">` — verified on `/resize` and `/pdf-editor`, whose
+  plain forms carry the token and accept `fetch(..., { body: new FormData(form) })`.
 - `TinyTools.Web/wwwroot/fonts/` — self-hosted brand fonts: latin variable-weight
   woff2 subsets of **Space Grotesk** (titles: `.page-title`, `.navbar-brand`) and
   **Source Sans 3** (body), both OFL (license files shipped alongside), plus
@@ -93,10 +94,30 @@ touching the project. See README.md for user-facing setup.
   `:root` tokens (`--tt-accent` #3e6e64 eucalyptus, `--tt-paper` #fbfaf8,
   `--tt-ink` #24312e) and are pushed into Bootstrap via `--bs-*` overrides;
   there is exactly one accent — don't add a second hue.
-- `TinyTools.Web/wwwroot/lib/` — vendored Bootstrap/jQuery that came with the
-  project template (no libman manifest); `.gitattributes` marks them
-  `linguist-vendored` so they stay out of GitHub language stats. Don't
-  hand-edit; refresh from a newer template or the vendor's dist when needed.
+- `TinyTools.Web/wwwroot/lib/` — **entirely generated, nothing vendored**:
+  git-ignored and .dockerignored; `npm ci` at the repo root installs the
+  exact-pinned packages (root `package.json`) and the postinstall hook runs
+  `scripts/copy-pdfjs.mjs` + `scripts/copy-bootstrap.mjs`.
+  **Bootstrap** (5.3.3, MIT) is copied min-only (`dist/css/bootstrap.min.css`,
+  `dist/js/bootstrap.bundle.min.js` — the BUNDLE variant carries Popper — and
+  LICENSE renamed to `LICENSE.txt` for the licenses-modal link) into the
+  `dist/…` paths `_Layout.cshtml` already references; the package's
+  unminified/maps/RTL files are never served and stay out of git.
+  **jQuery and the jquery-validation stack are GONE** (deleted, not npm-ified):
+  Bootstrap 5 needs no jQuery, every app script is vanilla, no page used
+  `data-val` attributes and `_ValidationScriptsPartial.cshtml` was referenced
+  by nothing — the template's dead weight. Bumping a lib = change the pin in
+  `package.json`, `npm install`, commit the refreshed `package-lock.json`.
+  pdf.js: `lib/pdfjs/` is the layout `pdf-editor.js` expects —
+  `build/pdf.min.mjs` + `build/pdf.worker.min.mjs` renamed to the top level,
+  plus whole `cmaps/`/`standard_fonts/`/`wasm/` dirs (wasm/ carries the decoder
+  LICENSE files next to the binaries — keep copying it whole) and the LICENSE.
+  pdfjs-dist (6.5.438, Apache-2.0) needs Node ≥ 22.13, hence the dedicated
+  Docker **webassets** stage (node:24-slim, placed above `build` — BuildKit
+  refuses forward refs) running the same `npm ci`; the build stage copies the
+  whole assembled `wwwroot/lib` dir in before publish. The
+  `lib/** linguist-vendored` rule in `.gitattributes` is now only a guard
+  against hand-re-vendoring.
 - Footer: copyright + a static "Open-source licenses" modal (plain markup in
   `_Layout.cshtml`, Bootstrap modal only — no new deps). Keep the component
   list in sync when dependencies or container tools change.
@@ -117,6 +138,150 @@ touching the project. See README.md for user-facing setup.
   side never below 16px), stripping metadata. The JS probes the picked image
   (dimensions/aspect prefill, live aspect-lock sync, percent previews,
   fit hints).
+- `/pdf-editor` is NOT a conversion route either: a WYSIWYG editor that adds
+  AcroForm fields (text, checkbox, radio groups, dropdown), sticky notes and
+  page text to an uploaded PDF. `Pages/PdfEditor/` is a thin adapter over the
+  singleton `PdfFormEditorService` (`Tools/PdfFormEditor/`, its own static
+  `SemaphoreSlim(1,1)` gate); `PdfFormElements.cs` holds the element DTOs +
+  the hostile-input parser/validation, `PdfFormEditorService.cs` the
+  PdfSharp writing (hand-built widget dictionaries — PdfSharp's own AcroForm
+  classes are read/fill-only). Every widget must be listed in **both**
+  `/AcroForm/Fields` and its page's `/Annots` (`AttachWidgetToPage` adds the
+  raw reference to `page.Elements` — `PdfPage.Annotations` wraps the same
+  array, so it coexists with notes added via the typed collection); a widget
+  that lives only in `/Fields` is invisible to every real viewer (pdf.js,
+  PDFium, Acrobat) even though PdfPig-based tests stay green — that exact
+  orphaning broke field visibility once, and `Widgets_AreListedInPageAnnots`
+  is the regression test. The client is `wwwroot/js/pdf-editor.js` +
+  **pdf.js** from npm (`pdfjs-dist`, generated into `wwwroot/lib/pdfjs/` by
+  `npm ci` — see the `wwwroot/lib/` bullet; ESM-only min bundles +
+  `cmaps/`/`standard_fonts/`/`wasm/`, Apache-2.0, license file copied
+  alongside) rendering into a canvas with a DOM overlay for
+  drag-create/move/resize and a per-kind property panel. Coordinate
+  convention everywhere: element `(x, y)` is the **bottom-left of the box in
+  unrotated PDF user space**; rotation is always a multiple of 90°, handled
+  via `viewport.convertToViewportPoint`/`convertToPdfPoint` (the overlay box
+  math normalizes the two converted corners with min/max — a naive
+  `br - tl` goes negative under 90/270° — and resize anchors the display
+  top-left corner, whose user-space identity depends on the rotation).
+  Failed renders are a first-class state: `renderFailed` nulls the
+  viewport/page proxies and clears the overlay, so a blank canvas means an
+  inert editor (no edits riding on an invisible page); `renderOverlay`,
+  pointermove and the X/Y input bounds each guard against null proxies,
+  and `loadFile` nulls the proxies at commit time (not just on rollback)
+  so the pointer guard's null check really does block the stale-document
+  window. The Enter-key guard blocks implicit submit for every focused
+  control except TEXTAREA/BUTTON. The file input is cleared right after
+  selection (re-picking the same file must fire `change`), so the
+  download POST explicitly `body.set('file', state.file, …)` —
+  `FormData(form)` silently omits an empty file input and the server
+  would 400 with "Choose a PDF to edit first."
+  Quirks: radio buttons are written parent/kids (parent `/FT /Btn` + `/Ff
+  32768` + `/T` group + `/V`, kids with `/Parent`, `/MK /CA`, `/AP` state +
+  `/Off`, and per-kid `/AS` = own state or `/Off` — PdfPig and standard
+  readers need the per-kid `/AS`); `/Off` is a reserved state name and a
+  group may have **at most one checked kid** (validator-enforced, else the
+  parent `/V` is ambiguous); notes are `PdfTextAnnotation`s with a real
+  resizable box — the client defaults them to the classic 24×24 icon size
+  and the parser enforces the same 4..4096 bounds as fields, defaulting
+  omitted/zero w/h to 24×24 (legacy payloads). `/Open true` makes
+  viewers show the note contents without a click (otherwise the configured
+  text hides behind the icon), and the overlay renders the text in the
+  post-it (`.note-text`, fixed 10px — annotation icons don't scale with
+  zoom; the box keeps `overflow: visible` so the resize handle stays
+  hittable); page text is multiline with baselines stacked
+  upward from `(x, y)` (leading = 1.2×fontSize) and must be WinAnsi-encodable
+  (`WinAnsi.IsEncodable` — content-stream text would otherwise silently
+  become '?'); every widget appearance starts with `BorderOps` (a thin black
+  border) — without it an EMPTY text field/dropdown renders as literally
+  nothing in appearance-painting viewers; text fields carry a
+  **placeholder** option (DTO `Placeholder` + validator: placeholder text
+  is required, blank/whitespace is rejected) that reuses `Value` as hint
+  text — `AddTextField` writes an empty `/V`, draws the hint in gray
+  (`0.55 0.55 0.55 rg`) and keeps the chosen color in `/DA` so viewers
+  that regenerate the appearance from `/DA` render TYPED text in the
+  configured color, not gray (client mirrors: gray `#8c8c8c` overlay +
+  pre-submit blank check). Viewer caveat: viewers regenerating from the
+  empty `/V` may drop the hint mid-typing, and pdf.js forms-mode
+  (Firefox) ignores appearances so it never shows the hint;
+  placeholder + read-only is deliberately ALLOWED (acts as a static
+  label: `/Ff 1` + empty `/V` + gray hint) — and since a hint exists
+  ONLY in the appearance stream, a non-WinAnsi hint renders as '?' with
+  no `/V` fallback (same Encode path as values, but with nothing behind
+  it);
+  field strings are WinAnsi when
+  single-byte-safe else UTF-16BE (`FieldString`), names/groups/states/options
+  restricted to printable ASCII; the elements JSON is length-capped
+  (`MaxElementsJsonLength`, 32 MB) before deserialization; a malformed
+  existing `/AcroForm`, `/Fields` or page `/Annots` is a `ConversionException`,
+  not an NRE, and the write/save phase wraps anything else PdfSharp throws
+  into one too (real cause logged); appearance font sizes are clamped to the
+  box height (`min(FontSize, max(2, H-2))`, `/DA` + appearance stream alike)
+  and the dropdown arrow is skipped under 20 pt width; the route is
+  explicitly `@page "/pdf-editor"` (Razor Pages' default `/PdfEditor` does
+  not match the hyphenated URL); the download POST is `fetch` + `FormData(form)`
+  (the plain form carries the antiforgery token). Appearances use Base-14
+  Helvetica (WinAnsiEncoding), no font embedding. Viewer caveat (tell users):
+  macOS Preview does not render or fill AcroForm widget appearances — verify
+  results in Acrobat, Chrome or Firefox, not Preview. The page-count guard
+  reuses `Converter:PdfMaxPages`. Client-side pre-submit checks mirror the
+  server's text-required rules (note/page text) so an empty note fails
+  without a round-trip; the client also caches every page's view box at load
+  (`state.views`) so clamping works for elements on non-displayed pages.
+  The form is `novalidate`: the download is a fetch from the submit handler
+  with its own checks, and drag-placed elements carry step-mismatched
+  coordinates that native constraint validation would block the submit over;
+  `numInput` clamps element STATE on every keystroke but only rewrites the
+  box on `change`/blur (rewriting mid-typing corrupts in-progress values).
+  The icon toolbar is one sticky `.editor-bar` above the stage with three
+  `.bar-group` sections (tools / snap+zoom / pages) + actions; the actions
+  are right-aligned via `margin-right: auto` on the LAST group
+  (`.bar-group:has(+ .bar-actions)`) — not `margin-left: auto` on
+  `.bar-actions`, which would drag the wrapped actions to the END of
+  their new line instead of the start on narrow screens. Tool
+  buttons keep the `.tool-btn` + `data-tool` contract (inline
+  Feather-style SVGs, no icon dep), the grid toggle is `#gridToggle`
+  (`aria-pressed`), and the download/upload buttons carry `.bar-label`
+  spans — JS updates the label textContent, never the button's. The
+  **Upload** button calls `fileInput.click()` directly (the input lives in
+  the upload panel, which `loadFile` hides once the page renders — only
+  after success, so a render error leaves the upload UI in place); the
+  `#uploadHint` "Editing …" line lives OUTSIDE that panel so it survives
+  the hide. Picking a new file resets the editor (`loadFile` wipes
+  `state.elements`), so Upload confirms via `window.confirm` whenever a
+  document is already open, naming the file and counting the placed
+  elements.
+  **Snapping**: `GRID_SIZE` = 10 pt, element-snap threshold `SNAP_PX` = 6
+  CSS px (÷ `state.scale`); element snap aligns box edges+centers of other
+  same-page elements and wins over grid snap; resize snaps only the
+  pointer-following edges (`applyResizeSnap`, whose edge choice depends on
+  rotation). Guides are dashed accent `.snap-guide` divs in `#pageWrap`,
+  drawn only for lines the box truly lands on **after clamping** (the
+  honored-check in `drawGuides`, eps 0.011 — a snapped edge the clamp
+  pushed off its line loses its guide instead of lying). `Ctrl`/`Cmd` held
+  during any drag bypasses grid + element snap (pointermove reads it per
+  event, pointerup re-checks for click placement). Guides derive their
+  display orientation from the CONVERTED endpoints, never the user axis —
+  under /Rotate 90/270 a user-space vertical line is a display-horizontal
+  line, and a hardcoded axis class collapses the guide to a 0-length
+  sliver. The grid overlay is a `#gridLayer` div of repeating-linear-gradients
+  whose phase/period come
+  from `convertToViewportPoint(0,0)` + `GRID_SIZE * scale` — one formula
+  covers all rotations; `renderOverlay` re-renders element DOM, so client
+  code holding an `.pdf-el` reference across a re-render must re-query.
+  **Overlay CSS quirks** (all observed): the corner `.resize-handle`
+  (13 px, centered on the corner via `right/bottom: -6.5px`) must NOT sit
+  under an ancestor with `overflow: hidden` — that clipped it to a ~5×5 px
+  hittable sliver; `.el-text-field`/`.el-dropdown`/`.el-page-text` keep
+  `overflow: visible` and clip their own text instead (`.el-text`
+  `min-width: 0; max-width: 100%`, `.pt-text` `max-width/max-height: 100%;
+  overflow: hidden`). Do NOT extend the handle's hit area with `::after` —
+  it would cover the whole 16×16 checkbox and break move-drag. The
+  properties panel is a flex sibling of the stage; `.pdf-stage` needs
+  `flex-basis: 0` or its content-based basis pushes the panel to wrap
+  below the 72vh stage (panel invisible when zoomed/narrow) — internal
+  stage scrolling already handles big canvases; `@media (max-width: 36rem)`
+  stacks them instead.
 - Converters apply back-pressure with static `SemaphoreSlim(1,1)` gates (one
   conversion per handler at a time): PDF→DOCX and PDF→TXT keep upload
   buffer + parsed PDF + output document in memory, and
@@ -126,8 +291,12 @@ touching the project. See README.md for user-facing setup.
   Add one test class per tool/converter. PDF fixtures are generated via
   LibreOffice (`TestFiles.BuildPdfAsync`); LibreOffice-dependent tests return
   early when it is not installed.
-- `Dockerfile` + `docker-compose.yml` — multi-stage image (sdk:10.0 →
-  aspnet:10.0, runtime stage installs headless LibreOffice); compose serves
+- `Dockerfile` + `docker-compose.yml` — multi-stage image (node:24-slim
+  `webassets` → sdk:10.0 `build` → aspnet:10.0 `runtime`; the `webassets`
+  stage runs `npm ci` so the generated `wwwroot/lib` (pdf.js + Bootstrap) is
+  assembled inside the image, and `build` copies the whole dir in before
+  publish; runtime stage installs
+  headless LibreOffice); compose serves
   the app on host port 8080. The Dockerfile also carries a **`ci-test`** stage
   (between `build` and `runtime` — BuildKit rejects forward stage references)
   that runs the whole test suite in a Linux container; the shared `APT_TOOLS`
@@ -186,6 +355,11 @@ touching the project. See README.md for user-facing setup.
   path, `zsh -lic '...'`, or a user-created `/usr/local/bin/dotnet` symlink.
   Quirk: `/etc/paths.d/dotnet-cli-tools` contains a literal `~/.dotnet/tools`
   that `path_helper` can't expand, so `dotnet tool` installs aren't on PATH.
+- **NVM** manages Node here (`~/.nvm`, v26.15.0 installed, default alias
+  `lts/*`) — same PATH story as dotnet: non-login/automation shells must
+  `export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"` before `node`/`npm`.
+  pdfjs-dist needs Node ≥ 22.13, which is why the Dockerfile assembles
+  pdf.js in its own node:24-slim stage instead of apt's nodejs.
 - **Docker Desktop** is installed (CLI at `~/.docker/bin`, on login-shell PATH;
   daemon verified running). Automation shells may need the full
   `~/.docker/bin/docker` path.
@@ -233,8 +407,15 @@ touching the project. See README.md for user-facing setup.
 - PdfPig drags in `System.Security.Cryptography.Pkcs`; an explicit 11.0.0
   PackageReference in TinyTools.Web silences the NU1902/NU1903 advisories on
   the transitive 8.0.1.
-- `PdfSharp` ≥ 6.5 is AGPL + runtime license checks (only ≤6.2 is MIT); tests
-  avoid it entirely by generating PDF fixtures with LibreOffice.
+- `PdfSharp` ≥ 6.5 is AGPL + runtime license checks (only ≤6.2 is MIT), so
+  TinyTools.Web pins **PdfSharp 6.2.4** for `/pdf-editor`'s server-side
+  writing — never bump past 6.2 without a license decision. Its AcroForm
+  classes are read/fill-only, so widgets are hand-built dictionaries
+  (`PdfFormEditorService`); dictionary keys/values need the leading `/`,
+  indirect objects go through `doc.Internals.AddObject`, and
+  `PdfStringEncoding.Unicode` emits UTF-16BE hex. Test fixtures are still
+  generated with LibreOffice (never PdfSharp), but the editor tests verify
+  output independently with PdfPig.
 
 ## Hard invariants (tests enforce some; think before breaking the rest)
 
@@ -299,6 +480,30 @@ touching the project. See README.md for user-facing setup.
   ICO *blobs* (magic bytes unsupported on read) — re-reading resize output
   must pass an explicit `MagickFormat`, and tests probe ICO via the file
   extension/format hint.
+- PDF editor: only ADDS elements — editing/removing pre-existing PDF content
+  (text, images, existing form fields) is explicitly out of scope (future
+  work); the editor opens PDFs in PdfSharp "modify" mode but its parser
+  rejects any payload that isn't a plain element list. Appearances use the
+  Base-14 Helvetica, so non-WinAnsi characters show up as '?' in the drawn
+  appearance of text fields and dropdowns (the field's `/V` still carries
+  the true Unicode value; names must be printable ASCII anyway), and page
+  text containing characters that cannot be drawn is rejected up front
+  (`WinAnsi.IsEncodable` lets every C0 control char through — raw bytes in
+  the content stream, drawn as spaces/glyphs depending on the viewer; not
+  worth a validation round-trip). Overlay text stays screen-horizontal on
+  /Rotate 90/270 pages (cosmetic client limitation — the PDF output itself
+  is rotation-correct; reusing the rotated page transform for the DOM text
+  would need a canvas-matrix wrapper per element).
+  Page text drawn on a page is real content stream text, not a field.
+  Placement validation contains the element's BOX, but page text is not
+  wrapped (no font metrics server-side), so a long line at a large font
+  can still extend past its box — and past the page edge — in the drawn
+  output. Existing form fields in an
+  uploaded PDF are neither shown nor editable in the overlay — PdfSharp's
+  Modify save keeps the existing `/AcroForm` entries intact, but the client
+  cannot see or edit them. Notes and page text are capped at
+  `MaxNoteTextLength` characters; encrypted PDFs are rejected with an
+  actionable message.
 - No HTTPS/TLS story inside the container; termination (if any) is an upstream
   deployment concern.
 - LICENSE still contains the `[Year]` placeholder from the MIT template —
@@ -312,6 +517,7 @@ Common commands (see README.md for full details; in shells that don't source
 `~/.zprofile`, use the full `/usr/local/share/dotnet/dotnet` path — see quirks):
 
 ```bash
+npm ci                                      # once, for the generated web assets
 dotnet build TinyTools.slnx
 dotnet run --project TinyTools.Web          # http://localhost:5049
 dotnet test TinyTools.slnx
@@ -332,7 +538,8 @@ Filter a single class/test with `--filter "FullyQualifiedName~SmokeTests"`.
 
 - `.github/workflows/ci.yml` (check name **`test`**) is a single **fully
   Dockerized** job: it builds the `runtime` target (validates the production
-  image graph) and the `ci-test` target of the same Dockerfile, then runs the
+  image graph — including the `pdfjs` npm stage, so a broken pdf.js copy
+  script fails CI too) and the `ci-test` target of the same Dockerfile, then runs the
   whole suite + XPlat coverage **inside the ci-test container** — the
   LibreOffice/potrace-backed converters execute for real, so the coverage
   number is honest (no guard-skipped tests dragging it down) and image-side

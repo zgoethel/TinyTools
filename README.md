@@ -39,7 +39,16 @@ Windows is not exercised by the project; if your executables are not on `PATH`,
 point `Converter:LibreOfficePath` / `Converter:PotracePath` at them (see
 [Converter settings](#converter-settings-appsettingsjson)).
 
+The site's front-end assets are **generated, not committed**: `npm ci` at the
+repo root installs the exact-pinned Bootstrap and pdf.js packages
+(`package.json`) and its postinstall scripts copy exactly the runtime files
+into `wwwroot/lib`. That needs Node.js 22.13+ (`nvm install --lts` gets you
+there); the Docker image and CI do it automatically. Without this step the
+pages load unstyled and `/pdf-editor` fails — every other tool's back end is
+unaffected.
+
 ```bash
+npm ci                                     # once, for Bootstrap + pdf.js
 dotnet run --project TinyTools.Web        # http://localhost:5049
 dotnet run --project TinyTools.Web --launch-profile https   # https://localhost:7273
 ```
@@ -57,8 +66,8 @@ the suite passes on a bare SDK machine.
 ## Platform Specifications
 
 - **.NET SDK:** 10.0 (target framework `net10.0`; SDK 10.0.404 is used locally)
-- **Web:** ASP.NET Core Razor Pages (`.cshtml`) with Bootstrap 5 / jQuery from the
-  default template — intentionally simple, no SPA framework or JS build step
+- **Web:** ASP.NET Core Razor Pages (`.cshtml`) with Bootstrap 5 (generated from
+  npm — see above), plain vanilla JS, no SPA framework or JS build step
 - **Tests:** xUnit
 - **Solution format:** `.slnx` (the XML solution format introduced with .NET 10;
   requires SDK 10+ or a recent Visual Studio)
@@ -139,3 +148,28 @@ written back). Three modes:
   scale until the output fits, re-encoding and stripping metadata. The page
   tells you which case applies before you submit. Animated GIFs keep their
   frames; ICO output is capped at 256x256.
+
+## PDF form editor (`/pdf-editor`)
+
+A WYSIWYG editor for adding fillable form fields to an existing PDF — no
+desktop PDF software needed. Upload a PDF, the page renders it (pdf.js), and
+you place elements directly on the document:
+
+- **Text fields**, **checkboxes**, **radio groups** and **dropdowns** — drag
+  a box or click to drop the default size, then fine-tune everything
+  (name, value/options, font size, color, exact X/Y/W/H) in the property
+  panel. Radio options with the same group name form one group; each new
+  radio joins the most recently added radio's group, so consecutive
+  placements build one option list.
+- **Sticky notes** - text is displayed in the editor, and
+  the exported PDF contains a hoverable annotation marker.
+- The icon toolbar above the page has a **grid toggle** (10 pt snapping grid
+  with an optional visible overlay) and elements **snap to each other** —
+  edges and centers of other elements on the same page light up dashed
+  alignment guides as you drag/resize. Hold `Ctrl`/`Cmd` during a drag to
+  ignore all snapping.
+
+This tool **adds** elements — it does not edit or remove
+content that is already in the PDF (including pre-existing form fields,
+which are left untouched). Encrypted PDFs are rejected.
+Verify your browser or PDF viewer supports AcroForms.

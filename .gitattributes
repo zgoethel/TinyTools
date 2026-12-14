@@ -1,4 +1,6 @@
-# Keep large vendored web assets out of GitHub language stats / contribution
-# counting: Bootstrap + jQuery (libman-style folders under wwwroot/lib) ship
-# full sources, source maps and RTL variants — ~60 files, none of them ours.
+# Keep generated web assets out of GitHub language stats / contribution
+# counting: everything under wwwroot/lib is now produced from npm by the
+# postinstall scripts (scripts/copy-pdfjs.mjs, scripts/copy-bootstrap.mjs)
+# and git-ignored, so it never reaches the repo — the rule only guards
+# against anyone re-vendoring a lib by hand.
 TinyTools.Web/wwwroot/lib/** linguist-vendored

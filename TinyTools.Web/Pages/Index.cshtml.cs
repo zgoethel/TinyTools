@@ -38,7 +38,7 @@ public class IndexModel : PageModel
 
     /// <summary>
     /// Tools that are not format-to-format conversions and therefore not
-    /// registry routes (currently just /resize); they get their own home cards.
+    /// registry routes (/resize, /pdf-editor); they get their own home cards.
     /// </summary>
     public IReadOnlyList<ConversionCard> ToolCards =>
     [
@@ -46,6 +46,10 @@ public class IndexModel : PageModel
             "Resize images",
             "Scale an image by resolution, percentage, or target file size.",
             "/resize"),
+        new ConversionCard(
+            "PDF form editor",
+            "Add fillable form fields, sticky notes and page text to a PDF.",
+            "/pdf-editor"),
     ];
 
     public void OnGet()
