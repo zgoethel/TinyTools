@@ -18,6 +18,14 @@ if (converterSettings.ImageMaxPixels <= 0)
     // A zero/negative budget would reject every image; fall back to default.
     converterSettings.ImageMaxPixels = new ConverterSettings().ImageMaxPixels;
 }
+
+if (converterSettings.PdfMaxPages <= 0)
+{
+    // Same foot-gun as the pixel budget: a zero/negative page limit would
+    // reject every PDF (the /pdf-editor page-count guard and the PDF
+    // converters).
+    converterSettings.PdfMaxPages = new ConverterSettings().PdfMaxPages;
+}
 builder.Services.AddSingleton(converterSettings);
 // Multipart framing adds bytes on top of the file itself, so the server-side
 // limits get headroom; the page model enforces the exact per-file cap.

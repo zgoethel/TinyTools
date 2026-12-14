@@ -92,26 +92,23 @@ public sealed class PdfFormEditorService
                 output.Position = 0;
                 return output;
             }
-            catch (OperationCanceledException)
-            {
-                document.Close();
-                throw;
-            }
-            catch (ConversionException)
-            {
-                document.Close();
-                throw;
-            }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not ConversionException
+                                           and not OperationCanceledException)
             {
                 // Writer/save phase on a hostile or exotic PDF: surface a
                 // friendly error (the page model only shows
                 // ConversionExceptions) but keep the real cause in logs.
-                document.Close();
                 _logger.LogError(ex, "PdfFormEditor failed while writing elements");
                 throw new ConversionException(
                     "The PDF could not be edited; it may use features this editor does not support yet.",
                     ex);
+            }
+            finally
+            {
+                // Uniform release on every path — the success path used to
+                // return without closing (no real leak: PdfSharp is pure
+                // managed, but the invariant should not be asymmetric).
+                document.Close();
             }
         }
         finally
@@ -248,9 +245,11 @@ file sealed class WidgetWriter
             widget.Elements.SetReference("/Parent", parent);
             widget.Elements.SetRectangle("/Rect", rect);
 
+            // /MK appearance characteristics: only spec-defined keys (ISO
+            // 32000-1 Table 189) — /CA names this kid's own state's
+            // appearance.
             var mk = new PdfDictionary(_doc);
             mk.Elements.Add("/CA", FieldString(kid.State!));
-            mk.Elements.Add("/D", FieldString("Off"));
             widget.Elements.Add("/MK", mk);
 
             // This kid's own state shows a filled square when selected;
@@ -442,14 +441,18 @@ file sealed class WidgetWriter
 
         var mk = new PdfDictionary(_doc);
         mk.Elements.Add("/CA", FieldString("Yes"));
-        mk.Elements.Add("/D", FieldString("Off"));
         widget.Elements.Add("/MK", mk);
 
         var border = BorderOps(w, h);
         var offXobj = MakeAppearance(rect, Encoding.ASCII.GetBytes(border));
+        // The checkmark path is authored in unit-box coordinates (0..1) and
+        // scaled by the box: the form XObject's BBox is (0,0,w,h) with an
+        // identity matrix, so unscaled coordinates would draw a sub-1pt
+        // speck in the corner of any realistic widget.
         var onXobj = MakeAppearance(rect, Encoding.ASCII.GetBytes(
             $"q 0 0 {Fmt(w)} {Fmt(h)} re W n {border} " +
-            "1.2 w 0 G 0.2 0.35 m 0.4 0.15 l 0.85 0.75 l S Q"));
+            $"1.2 w 0 G {Fmt(0.2 * w)} {Fmt(0.35 * h)} m " +
+            $"{Fmt(0.4 * w)} {Fmt(0.15 * h)} l {Fmt(0.85 * w)} {Fmt(0.75 * h)} l S Q"));
 
         var apDict = new PdfDictionary(_doc);
         apDict.Elements.SetReference("/Off", offXobj);
@@ -533,7 +536,13 @@ file sealed class WidgetWriter
             resources.Elements.Add("/Font", new PdfDictionary(_doc));
         }
 
-        var fonts = resources.Elements.GetDictionary("/Font")!;
+        // GetDictionary returns null when the key exists but the value is
+        // not a dictionary (hostile input) — guard it like the /AcroForm,
+        // /Fields and /Annots reads instead of NRE-ing into the generic
+        // wrapper.
+        var fonts = resources.Elements.GetDictionary("/Font")
+            ?? throw new ConversionException(
+                "The PDF's page resources contain a malformed /Font dictionary.");
         // Never reuse an existing key: the page (or the Pages-tree node it
         // inherits resources from) may already define /F1 as a different
         // font, and the content stream below assumes Base-14 Helvetica.
